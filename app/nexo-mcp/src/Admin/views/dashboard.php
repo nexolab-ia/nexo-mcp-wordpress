@@ -281,6 +281,7 @@ $system_sections = array(
 	'licencia'        => __( 'Licencia y sitio', 'nexo-mcp' ),
 	'actualizaciones' => __( 'Actualizaciones', 'nexo-mcp' ),
 	'endpoint'        => __( 'Endpoint MCP', 'nexo-mcp' ),
+	'datos'           => __( 'Datos', 'nexo-mcp' ),
 	'soporte'         => __( 'Soporte', 'nexo-mcp' ),
 );
 
@@ -1014,7 +1015,7 @@ if ( isset( $panel_tabs[ $requested_tab ] ) ) {
 			 * llega en la petición vuelve a su valor por defecto.
 			 */
 			?>
-			<form action="options.php" method="post" class="nexo-mcp-settings-form">
+			<form action="options.php" method="post" class="nexo-mcp-settings-form" id="nexo-mcp-settings-form">
 				<?php settings_fields( \NexoDev\NexoMCP\Admin\SettingsController::GROUP ); ?>
 
 				<div class="nexo-mcp-callout nexo-mcp-security-note <?php echo $is_production ? 'nexo-mcp-callout--danger nexo-mcp-security-note--production' : 'nexo-mcp-callout--warn'; ?>" role="note">
@@ -1487,6 +1488,63 @@ if ( isset( $panel_tabs[ $requested_tab ] ) ) {
 				</strong>
 				<small class="nexo-mcp-discovery__hint"><?php esc_html_e( 'Las direcciones que tu IA consulta antes de pedir permiso.', 'nexo-mcp' ); ?></small>
 			</article>
+		</div>
+		<div id="nexo-mcp-sec-datos" class="nexo-mcp-sistema__section">
+			<?php
+			/*
+			 * Estos campos viven en el formulario de ajustes (atributo `form`): ese
+			 * formulario reconstruye todos los ajustes al guardar, así que un
+			 * formulario aparte los dejaría en su valor por defecto.
+			 */
+			?>
+			<section class="nexo-mcp-card" aria-labelledby="nexo-mcp-datos-title">
+				<div class="nexo-mcp-card__head">
+					<div>
+						<p class="nexo-mcp-eyebrow"><?php esc_html_e( 'Datos del conector', 'nexo-mcp' ); ?></p>
+						<h2 class="nexo-mcp-card__title" id="nexo-mcp-datos-title"><?php esc_html_e( 'Historial y desinstalación', 'nexo-mcp' ); ?></h2>
+					</div>
+				</div>
+				<p class="nexo-mcp-proxy-field">
+					<label for="nexo-mcp-audit-retention">
+						<?php esc_html_e( 'Días que se conserva el historial de actividad', 'nexo-mcp' ); ?>
+					</label>
+					<input
+						type="number"
+						id="nexo-mcp-audit-retention"
+						name="nexo_mcp_settings[audit_retention_days]"
+						form="nexo-mcp-settings-form"
+						value="<?php echo esc_attr( (string) ( $settings['audit_retention_days'] ?? 90 ) ); ?>"
+						min="7"
+						max="3650"
+						step="1"
+					>
+					<small><?php esc_html_e( 'Entre 7 y 3650 días. Cada día se borra la actividad más vieja y los límites de uso ya vencidos.', 'nexo-mcp' ); ?></small>
+				</p>
+				<div class="nexo-mcp-toggles">
+					<label class="nexo-mcp-toggle nexo-mcp-toggle--sensitive">
+						<span class="nexo-mcp-toggle__text">
+							<strong><?php esc_html_e( 'Borrar datos al desinstalar', 'nexo-mcp' ); ?> <em class="nexo-mcp-tag nexo-mcp-tag--sensitive"><?php esc_html_e( 'Sensible', 'nexo-mcp' ); ?></em></strong>
+							<small><?php esc_html_e( 'Al desinstalar el plugin se borran también las tablas de actividad, límites de uso y conexiones OAuth. No se puede deshacer.', 'nexo-mcp' ); ?></small>
+						</span>
+						<span class="nexo-mcp-toggle__scopes"></span>
+						<input
+							type="checkbox"
+							name="nexo_mcp_settings[delete_data_on_uninstall]"
+							form="nexo-mcp-settings-form"
+							value="1"
+							<?php checked( ! empty( $settings['delete_data_on_uninstall'] ) ); ?>
+						>
+						<i aria-hidden="true"></i>
+						<span class="nexo-mcp-toggle__state" aria-hidden="true">
+							<span class="nexo-mcp-toggle__on"><?php esc_html_e( 'Activo', 'nexo-mcp' ); ?></span>
+							<span class="nexo-mcp-toggle__off"><?php esc_html_e( 'Apagado', 'nexo-mcp' ); ?></span>
+						</span>
+					</label>
+				</div>
+				<p>
+					<button type="submit" class="button button-primary" form="nexo-mcp-settings-form"><?php esc_html_e( 'Guardar configuración', 'nexo-mcp' ); ?></button>
+				</p>
+			</section>
 		</div>
 		<div id="nexo-mcp-sec-soporte" class="nexo-mcp-sistema__section">
 			<?php if ( ! $api_configured ) : ?>

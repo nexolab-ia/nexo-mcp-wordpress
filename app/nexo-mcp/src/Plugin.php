@@ -23,6 +23,7 @@ use NexoDev\NexoMCP\Authentication\AuthenticationContext;
 use NexoDev\NexoMCP\Builders\DiviLoopGuard;
 use NexoDev\NexoMCP\Installation\Installer;
 use NexoDev\NexoMCP\Licensing\LicenseClient;
+use NexoDev\NexoMCP\Maintenance\DataRetention;
 use NexoDev\NexoMCP\Media\UploadController;
 use NexoDev\NexoMCP\MCP\AbilityRegistrar;
 use NexoDev\NexoMCP\MCP\ExtendedAbilityRegistrar;
@@ -241,6 +242,8 @@ final class Plugin {
 			$rate_limiter,
 			$audit_logger
 		) )->register();
+
+		( new DataRetention() )->register();
 
 		if ( ! wp_next_scheduled( 'nexo_mcp_oauth_purge' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'nexo_mcp_oauth_purge' );

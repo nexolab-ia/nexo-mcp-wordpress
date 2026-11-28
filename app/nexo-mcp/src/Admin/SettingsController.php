@@ -80,7 +80,24 @@ final class SettingsController {
 		$sanitized['working_copy_default']             = ! empty( $input['working_copy_default'] );
 		$sanitized['cache_purge_enabled']              = ! empty( $input['cache_purge_enabled'] );
 		$sanitized['enforce_connection_scopes']        = ! empty( $input['enforce_connection_scopes'] );
-		$sanitized['audit_retention_days']             = 90;
+		$sanitized['delete_data_on_uninstall']         = ! empty( $input['delete_data_on_uninstall'] );
+
+		// Sin el campo en la petición (otro formulario) se conserva lo guardado.
+		$stored_retention                  = ( new Settings() )->get( 'audit_retention_days' );
+		$sanitized['audit_retention_days'] = is_int( $stored_retention ) ? $stored_retention : 90;
+		$retention_error                   = false;
+
+		if ( array_key_exists( 'audit_retention_days', $input ) ) {
+			$raw_days = $input['audit_retention_days'];
+			$raw_days = is_string( $raw_days ) ? trim( $raw_days ) : $raw_days;
+
+			if ( ( is_int( $raw_days ) || ( is_string( $raw_days ) && 1 === preg_match( '/^-?\d+$/', $raw_days ) ) )
+				&& (int) $raw_days >= 7 && (int) $raw_days <= 3650 ) {
+				$sanitized['audit_retention_days'] = (int) $raw_days;
+			} else {
+				$retention_error = true;
+			}
+		}
 
 		$escrito = isset( $input['proxy_resource'] ) ? (string) $input['proxy_resource'] : '';
 		$alias   = DiscoveryController::sanitize_resource_alias( wp_unslash( $escrito ) );
@@ -94,6 +111,17 @@ final class SettingsController {
 				Settings::OPTION_NAME,
 				'nexo_mcp_invalid_proxy_resource',
 				__( 'La dirección del túnel o proxy no es válida y no se guardó. Debe ser una dirección HTTPS completa, sin parámetros y sin usuario ni contraseña.', 'nexo-mcp' ),
+				'error'
+			);
+
+			return $sanitized;
+		}
+
+		if ( $retention_error ) {
+			add_settings_error(
+				Settings::OPTION_NAME,
+				'nexo_mcp_invalid_retention_days',
+				__( 'Los días de retención del historial deben ser un número entero entre 7 y 3650. No se cambió ese valor.', 'nexo-mcp' ),
 				'error'
 			);
 
