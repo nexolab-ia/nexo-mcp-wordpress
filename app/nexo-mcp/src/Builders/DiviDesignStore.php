@@ -11,6 +11,7 @@ namespace NexoDev\NexoMCP\Builders;
 
 use NexoDev\NexoMCP\Audit\AuditLogger;
 use NexoDev\NexoMCP\Audit\AuditRepository;
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
 use NexoDev\NexoMCP\Support\PostLock;
 
 /**
@@ -1110,8 +1111,12 @@ final class DiviDesignStore {
 		try {
 			( $this->flush )();
 		} catch ( \Throwable $e ) {
-			return;
+			// El CSS no se pudo vaciar; la caché de página igual guarda la versión anterior.
+			unset( $e );
 		}
+
+		// El diseño global (colores, variables, tipografía, presets) cambia todas las páginas: purga global.
+		BestEffortPurge::site();
 	}
 
 	/**

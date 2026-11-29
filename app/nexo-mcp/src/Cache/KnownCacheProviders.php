@@ -27,9 +27,13 @@ final class KnownCacheProviders {
 	/**
 	 * Construye la lista de proveedores admitidos.
 	 *
+	 * @param callable|null $fire Dispara una acción de WordPress: fn( string $hook, mixed ...$args ). Por omisión,
+	 *                            `do_action`; las pruebas inyectan una propia para observar la llamada.
 	 * @return array<int, CacheProvider>
 	 */
-	public static function all(): array {
+	public static function all( ?callable $fire = null ): array {
+		$fire ??= 'do_action';
+
 		return array(
 			// WP Rocket expone funciones estables desde hace años.
 			new CallableCacheProvider(
@@ -61,13 +65,13 @@ final class KnownCacheProviders {
 				'litespeed-cache',
 				'LiteSpeed Cache',
 				static fn(): bool => defined( 'LSCWP_V' ) || class_exists( '\LiteSpeed\Core' ),
-				static function ( int $post_id ): bool {
-					do_action( 'litespeed_purge_post', $post_id ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Hook de LiteSpeed Cache.
+				static function ( int $post_id ) use ( $fire ): bool {
+					$fire( 'litespeed_purge_post', $post_id );
 
 					return true;
 				},
-				static function (): bool {
-					do_action( 'litespeed_purge_all' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Hook de LiteSpeed Cache.
+				static function () use ( $fire ): bool {
+					$fire( 'litespeed_purge_all' );
 
 					return true;
 				}
@@ -185,6 +189,106 @@ final class KnownCacheProviders {
 					}
 
 					$instancia->deleteCache( true );
+
+					return true;
+				}
+			),
+
+			// SiteGround Optimizer: funciones públicas de helpers.php (`sg_cachepress_purge_cache( $url )` purga una URL y
+			// `sg_cachepress_purge_everything()` todo el sitio). Ninguna devuelve un resultado fiable, así que haber
+			// llamado cuenta como purgado.
+			new CallableCacheProvider(
+				'sg-optimizer',
+				'SG Optimizer',
+				static fn(): bool => function_exists( 'sg_cachepress_purge_cache' ) || function_exists( 'sg_cachepress_purge_everything' ),
+				static function ( int $post_id ): bool {
+					if ( ! function_exists( 'sg_cachepress_purge_cache' ) ) {
+						return false;
+					}
+
+					$url = get_permalink( $post_id );
+
+					if ( ! is_string( $url ) || '' === $url ) {
+						return false;
+					}
+
+					sg_cachepress_purge_cache( $url );
+
+					return true;
+				},
+				static function (): bool {
+					if ( ! function_exists( 'sg_cachepress_purge_everything' ) ) {
+						return false;
+					}
+
+					sg_cachepress_purge_everything();
+
+					return true;
+				}
+			),
+
+			// Breeze (Cloudways) documenta dos acciones: `purge_post_cache` (por entrada, en el código de
+			// Breeze_PurgeCache) y `breeze_clear_all_cache` (todo el sitio).
+			new CallableCacheProvider(
+				'breeze',
+				'Breeze',
+				static fn(): bool => defined( 'BREEZE_VERSION' ) || class_exists( '\Breeze_PurgeCache' ),
+				static function ( int $post_id ) use ( $fire ): bool {
+					if ( ! defined( 'BREEZE_VERSION' ) && ! class_exists( '\Breeze_PurgeCache' ) ) {
+						return false;
+					}
+
+					$fire( 'purge_post_cache', $post_id );
+
+					return true;
+				},
+				static function () use ( $fire ): bool {
+					if ( ! defined( 'BREEZE_VERSION' ) && ! class_exists( '\Breeze_PurgeCache' ) ) {
+						return false;
+					}
+
+					$fire( 'breeze_clear_all_cache' );
+
+					return true;
+				}
+			),
+
+			// Nginx Helper sólo publica la acción `rt_nginx_helper_purge_all`; por URL hay que usar el purgador que deja
+			// en la global `$nginx_purger` (método público `purge_url`). Si el administrador apagó la purga en sus
+			// ajustes no se le pide nada (una URL sola enviaría una petición HTTP que él desactivó).
+			new CallableCacheProvider(
+				'nginx-helper',
+				'Nginx Helper',
+				static fn(): bool => isset( $GLOBALS['nginx_purger'] ) && is_object( $GLOBALS['nginx_purger'] ),
+				static function ( int $post_id ): bool {
+					$purgador = $GLOBALS['nginx_purger'] ?? null;
+
+					if ( ! is_object( $purgador ) || ! method_exists( $purgador, 'purge_url' ) ) {
+						return false;
+					}
+
+					$admin = $GLOBALS['nginx_helper_admin'] ?? null;
+
+					if ( is_object( $admin ) && isset( $admin->options ) && is_array( $admin->options ) && empty( $admin->options['enable_purge'] ) ) {
+						return false;
+					}
+
+					$url = get_permalink( $post_id );
+
+					if ( ! is_string( $url ) || '' === $url ) {
+						return false;
+					}
+
+					$purgador->purge_url( $url );
+
+					return true;
+				},
+				static function () use ( $fire ): bool {
+					if ( ! isset( $GLOBALS['nginx_purger'] ) || ! is_object( $GLOBALS['nginx_purger'] ) ) {
+						return false;
+					}
+
+					$fire( 'rt_nginx_helper_purge_all' );
 
 					return true;
 				}

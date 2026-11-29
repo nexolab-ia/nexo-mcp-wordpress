@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Builders;
 
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
+
 /**
  * Interpreta los shortcodes `et_pb_*` que Divi guarda en `post_content`.
  */
@@ -55,5 +57,7 @@ final class DiviAdapter extends ShortcodeBuilderAdapter {
 		if ( function_exists( 'et_core_clear_wp_cache' ) ) {
 			et_core_clear_wp_cache();
 		}
+
+		BestEffortPurge::post( $post->ID );
 	}
 }

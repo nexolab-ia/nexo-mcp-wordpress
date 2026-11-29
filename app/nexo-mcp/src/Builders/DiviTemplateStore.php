@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Builders;
 
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
 use NexoDev\NexoMCP\Support\PostLock;
 
 /**
@@ -655,6 +656,9 @@ final class DiviTemplateStore {
 		} else {
 			$out['warnings'][] = __( 'No se encontró ET_Core_PageResource: no se pudo borrar el CSS estático.', 'nexo-mcp' );
 		}
+
+		// Un layout o una plantilla del Theme Builder se muestra en todas las páginas que cubre: purga global.
+		BestEffortPurge::site();
 
 		return $out;
 	}

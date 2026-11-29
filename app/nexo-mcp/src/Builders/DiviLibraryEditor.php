@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Builders;
 
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
 use NexoDev\NexoMCP\Support\PostLock;
 
 /**
@@ -1114,7 +1115,7 @@ final class DiviLibraryEditor {
 					$post = get_post( $page_id );
 
 					if ( $post instanceof \WP_Post ) {
-						( new Divi5Adapter() )->flush( $post );
+						( new Divi5Adapter() )->flush_divi_only( $post );
 						++$flushed;
 					}
 				} catch ( \Throwable $e ) {
@@ -1122,6 +1123,10 @@ final class DiviLibraryEditor {
 				}
 			}
 		}
+
+		// Un ítem global cambia todas las páginas que lo usan, también las que pasan del tope o no se pudieron listar: una
+		// sola purga global en vez de una por página.
+		BestEffortPurge::site();
 
 		$answer['cache_not_cleared'] = max( 0, $usage['count'] - $flushed );
 
