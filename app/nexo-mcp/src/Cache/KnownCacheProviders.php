@@ -34,6 +34,18 @@ final class KnownCacheProviders {
 	public static function all( ?callable $fire = null ): array {
 		$fire ??= 'do_action';
 
+		// Nginx Helper con la purga apagada en sus ajustes cuenta como ausente: no se le pide nada (ni por URL ni global)
+		// y no aparece como fallo.
+		$nginx_active = static function (): bool {
+			if ( ! isset( $GLOBALS['nginx_purger'] ) || ! is_object( $GLOBALS['nginx_purger'] ) ) {
+				return false;
+			}
+
+			$admin = $GLOBALS['nginx_helper_admin'] ?? null;
+
+			return ! ( is_object( $admin ) && isset( $admin->options ) && is_array( $admin->options ) && empty( $admin->options['enable_purge'] ) );
+		};
+
 		return array(
 			// WP Rocket expone funciones estables desde hace años.
 			new CallableCacheProvider(
@@ -259,17 +271,11 @@ final class KnownCacheProviders {
 			new CallableCacheProvider(
 				'nginx-helper',
 				'Nginx Helper',
-				static fn(): bool => isset( $GLOBALS['nginx_purger'] ) && is_object( $GLOBALS['nginx_purger'] ),
-				static function ( int $post_id ): bool {
+				$nginx_active,
+				static function ( int $post_id ) use ( $nginx_active ): bool {
 					$purgador = $GLOBALS['nginx_purger'] ?? null;
 
-					if ( ! is_object( $purgador ) || ! method_exists( $purgador, 'purge_url' ) ) {
-						return false;
-					}
-
-					$admin = $GLOBALS['nginx_helper_admin'] ?? null;
-
-					if ( is_object( $admin ) && isset( $admin->options ) && is_array( $admin->options ) && empty( $admin->options['enable_purge'] ) ) {
+					if ( ! $nginx_active() || ! is_object( $purgador ) || ! method_exists( $purgador, 'purge_url' ) ) {
 						return false;
 					}
 
@@ -283,8 +289,8 @@ final class KnownCacheProviders {
 
 					return true;
 				},
-				static function () use ( $fire ): bool {
-					if ( ! isset( $GLOBALS['nginx_purger'] ) || ! is_object( $GLOBALS['nginx_purger'] ) ) {
+				static function () use ( $fire, $nginx_active ): bool {
+					if ( ! $nginx_active() ) {
 						return false;
 					}
 

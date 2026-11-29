@@ -228,7 +228,11 @@ final class CacheProvidersTest extends NexoTestCase {
 		$this->nginx( false );
 		$this->permalinks();
 
-		$this->assertFalse( $this->provider( 'nginx-helper' )->purge_post( 77 ) );
+		$provider = $this->provider( 'nginx-helper' );
+
+		$this->assertFalse( $provider->is_active() );
+		$this->assertFalse( $provider->purge_post( 77 ) );
+		$this->assertFalse( $provider->purge_all() );
 		$this->assertSame( array(), $this->log() );
 	}
 

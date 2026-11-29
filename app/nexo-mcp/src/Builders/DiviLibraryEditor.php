@@ -1134,9 +1134,9 @@ final class DiviLibraryEditor {
 		$extra                    = array();
 
 		if ( $usage['unknown'] ) {
-			$extra[] = __( 'No se pudo comprobar qué páginas usan el ítem (la base falló): affected_pages puede estar incompleta y no se renovó la caché de ninguna.', 'nexo-mcp' );
+			$extra[] = __( 'No se pudo comprobar qué páginas usan el ítem (la base falló): affected_pages puede estar incompleta y no se renovó el CSS de Divi de ninguna (la caché de página del sitio sí se vació).', 'nexo-mcp' );
 		} elseif ( $answer['cache_not_cleared'] > 0 ) {
-			$extra[] = sprintf( /* translators: %d: páginas. */ __( 'No se renovó la caché de %d páginas afectadas (pasan del tope): se renovará sola o vacía la caché del sitio.', 'nexo-mcp' ), $answer['cache_not_cleared'] );
+			$extra[] = sprintf( /* translators: %d: páginas. */ __( 'No se renovó el CSS de Divi de %d páginas afectadas (pasan del tope): se regenerará solo al visitarlas (la caché de página del sitio sí se vació).', 'nexo-mcp' ), $answer['cache_not_cleared'] );
 		}
 
 		$answer['warnings'] = array_merge(
