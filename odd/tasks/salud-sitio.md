@@ -32,9 +32,9 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
 
 ## Tasks
 
-- [ ] T1 (S1, S2, S3) Retención de auditoría, limpieza de límites vencidos y casilla de desinstalar. Ruta: worker. Risk: item 1 (borra datos guardados).
-- [ ] T2 (S4) Divi por `CachePurger` y 5 proveedores nuevos. Ruta: worker. Risk: item 3 (cambia el vaciado que usan escrituras existentes) e item 6 (sin pruebas contra los plugins reales).
-- [ ] T3 (S6) Docs, versión 1.15.0, suite completa. Ruta: padre inline. Risk: none.
+- [x] T1 (S1, S2, S3) Retención de auditoría, limpieza de límites vencidos y casilla de desinstalar. Ruta: worker. Risk: item 1 (borra datos guardados). Commit: 54eddf2, 543b21e.
+- [x] T2 (S4) Divi por `CachePurger` y 5 proveedores nuevos. Ruta: worker. Risk: item 3 (cambia el vaciado que usan escrituras existentes) e item 6 (sin pruebas contra los plugins reales). Commit: be5a403, 543b21e.
+- [x] T3 (S6) Docs, versión 1.15.0, suite completa. Ruta: padre inline. Risk: none. Commit: ver L3.
 
 ## Log
 
@@ -50,3 +50,19 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
   Rocket, LiteSpeed, W3TC, Swift, caché de objetos) ya existen; los llaman `WriteGateway.php:249`, `WorkingCopy.php:430`,
   `Fields/FieldGateway.php:169`, `WordPress/AppearanceGateway.php:116`. El bootstrap de pruebas no tiene `$wpdb` ni
   `wp_schedule_event` falsos.
+- L3 (2026-11-28) Entrega. T1 (worker): `src/Maintenance/DataRetention.php`, evento diario `nexo_mcp_data_cleanup`
+  (lotes de 1000, tope 100 lotes por tabla), sección Sistema › Datos con `form="nexo-mcp-settings-form"`; la casilla
+  borra las tablas aunque no esté `NEXO_MCP_REMOVE_DATA` (las opciones siguen dependiendo de la constante). T2 (worker):
+  la purga por página va dentro de `Divi5Adapter::flush`/`DiviAdapter::flush`; global en
+  `DiviTemplateStore::clear_caches`, `DiviDesignStore::flush` y una vez por ítem global de biblioteca;
+  `src/Cache/BestEffortPurge.php` traga excepciones del plugin de caché. WP Super Cache y WP Fastest Cache ya existían;
+  se sumaron SG Optimizer, Breeze y Nginx Helper (APIs leídas de su código fuente). Verificaciones independientes: S1-S4
+  pasan. Avisos corregidos en 543b21e (RED 3 fallas → verde): retención guardada fuera de 7-3650 se acota; Nginx
+  Helper con `enable_purge` apagado cuenta como ausente (ni por URL ni global, no aparece como fallo); texto de
+  biblioteca aclara que lo no renovado es el CSS de Divi. Suite: 3107 pruebas OK (1 deprecación previa), PHPCS y
+  PHPStan limpios. Review nativa `review-37320227515fdbba` (rango 68d8e55..543b21e, lentes risk/resilience/reliability):
+  aprobada y quemada; avisos no bloqueantes R3-001 (doble purga en `WorkingCopy::merge` de una página Divi:
+  `WorkingCopy.php:426` y `:430`, sólo trabajo redundante) y R4 (si el DELETE diario falla no queda registro; tampoco
+  `BestEffortPurge` registra). Pendientes conocidos, fuera de esta entrega: esos dos avisos, que con proxy y retención
+  inválidos a la vez sólo se muestra el error del proxy, y pruebas contra MySQL real y plugins de caché reales.
+  Versión 1.15.0 y docs (`app/README.md`, `readme.txt`).

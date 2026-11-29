@@ -4,7 +4,7 @@ Tags: mcp, ai, abilities-api, woocommerce, oauth
 Requires at least: 6.9
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 1.14.1
+Stable tag: 1.15.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,11 @@ Sí. En Accesos (OAuth) cada conexión muestra sus alcances y puedes ampliarlos 
 No. Su módulo sólo se habilita si WooCommerce está activo.
 
 == Changelog ==
+
+= 1.15.0 =
+* Retención de la actividad: en Sistema › Datos se elige cuántos días se guarda (7 a 3650, 90 por defecto). Una tarea diaria borra la actividad más vieja y los límites de uso vencidos, que antes crecían sin tope.
+* Casilla «Borrar datos al desinstalar» (apagada por defecto): al marcarla, desinstalar borra las 5 tablas del plugin. Sin marcarla, desinstalar se comporta como antes.
+* Las escrituras de Divi vacían también la caché de página: la página editada, o todo el sitio para Theme Builder, diseño global, presets e ítems globales de la biblioteca. Se suman SiteGround Speed Optimizer, Breeze y Nginx Helper a los plugins de caché reconocidos.
 
 = 1.14.1 =
 * Correcciones visuales y de pruebas del panel de Nexo MCP; sin cambio funcional. El chip «Riesgo alto» ya no se parte bajo el nombre del módulo en el Resumen, los nombres de herramienta largos no se cortan en la tabla de Actividad, el estilo de los pasos de Conectar sólo alcanza esa lista y la pantalla de autorización usa variables de color.
