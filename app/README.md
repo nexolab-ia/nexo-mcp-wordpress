@@ -958,6 +958,28 @@ código con PKCE y llama a `initialize`, `tools/list`, `get-site-info`,
 que editar una página publicada crea una copia de trabajo y que
 `restore-revision` sin confirmación se rechaza.
 
+**Datos contra MySQL** (`tools/prueba_datos_mysql.sh`, unos 20 segundos): comprueba contra
+el WordPress 6.9 + MySQL 8 del docker la limpieza de `DataRetention` (retención de
+auditoría con más de 1000 filas viejas, límites de uso vencidos, evento
+`nexo_mcp_data_cleanup` con `wp cron event run`, registro `data-cleanup` en la auditoría
+cuando el DELETE falla) y `uninstall.php` con la casilla «Borrar datos al desinstalar»
+apagada y encendida (se incluye con `WP_UNINSTALL_PLUGIN`; nunca `wp plugin uninstall`,
+que borraría la carpeta montada). Borra y recrea vacías las tablas `nexo_mcp_*` del sitio
+de prueba; al terminar, también si falla o lo interrumpen, restaura el nombre de la tabla,
+las tablas y los ajustes, y comprueba cada paso (5 tablas y ajustes iguales a los originales);
+si la restauración falla lo dice y sale distinto de 0. Sale distinto de 0 si algo falla y la
+CI e2e lo corre al final. Fuera de la CI (`CI` vacía) se niega a correr, sin tocar nada y con
+salida 2, si `COMPOSE_PROJECT_NAME` no está o es `nexo-mcp`, para no vaciar el sitio de
+desarrollo; la CI de GitHub define `CI=true`. Para no tocar el sitio de 8080:
+
+```sh
+export COMPOSE_PROJECT_NAME=nexo-mcp-mysqltest NEXO_WP_PORT=8091
+docker compose up -d && docker compose wait setup
+until curl -sf -o /dev/null http://localhost:8091/; do sleep 2; done
+tools/prueba_datos_mysql.sh
+docker compose down -v   # sólo quita el proyecto aislado
+```
+
 **Adaptadores** (`tools/prueba_adaptadores.sh`, unos 12-16 minutos): corre contra
 Yoast, ACF y Elementor reales del docker. La sección de datos dinámicos (F6)
 necesita Elementor Pro: sin él imprime `SKIP` y no falla (CI no lo tiene). Con

@@ -90,6 +90,9 @@ jobs:
       - name: Plugin Check
         run: tools/plugin_check.sh
 
+      - name: Datos contra MySQL (retención, límites vencidos, uninstall)
+        run: tools/prueba_datos_mysql.sh
+
       - name: Registros si algo falló
         if: failure()
         run: docker compose logs --tail=200
