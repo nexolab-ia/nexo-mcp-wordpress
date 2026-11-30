@@ -59,6 +59,9 @@ use WP_Error;
  *   `container{layout,children}`, `divider`, `spacer{height}`.
  * - Roles de sección: header, hero, features, content, cta, testimonials, footer, generic. Roles de color:
  *   primary, secondary, accent, text, background, surface, muted. Roles de fuente: heading, body.
+ * - `background` lleva `color` o `image_placeholder`, nunca los dos. Los textos (`text`, `alt`, `title_placeholder`) no admiten
+ *   caracteres de control (C0/C1, saltos y tabuladores incluidos) ni marcas de dirección bidi. `family` es un nombre de
+ *   fuente: letras, espacios y guiones, hasta 4 palabras y 40 caracteres. `source.url` admite hosts con guion bajo e IPv6 entre corchetes.
  * - Topes: profundidad 6 (una sección tiene hijos de profundidad 1), 40 secciones, 400 nodos, textos de 500 caracteres.
  *
  * Un diseño inválido devuelve `nexo_mcp_clone_design_invalid`: mensaje «ruta: motivo» y `data.path`.
@@ -152,7 +155,7 @@ final class NeutralDesign {
 		$url = $this->string( $in['url'], 'source.url', 1, 300 );
 
 		// Sólo host + ruta: sin esquema, usuario, consulta ni fragmento.
-		if ( ! preg_match( '#^[a-z0-9.\-]+(:[0-9]{1,5})?(/[^\s?\#@:]*)?$#i', $url ) ) {
+		if ( ! preg_match( '#^(\[[0-9a-f:.]+\]|[a-z0-9._\-]+)(:[0-9]{1,5})?(/[^\s?\#@:]*)?\z#i', $url ) ) {
 			throw new NeutralDesignException( 'source.url', 'debe ser host y ruta, sin esquema, consulta ni fragmento.' );
 		}
 
@@ -335,6 +338,9 @@ final class NeutralDesign {
 		}
 		if ( array_key_exists( 'background', $in ) ) {
 			$bg = $this->object( $in['background'], $path . '.background', array( 'color', 'image_placeholder' ), array() );
+			if ( array_key_exists( 'color', $bg ) && array_key_exists( 'image_placeholder', $bg ) ) {
+				throw new NeutralDesignException( $path . '.background', 'pide color (#hex) o image_placeholder: true, no los dos.' );
+			}
 			if ( array_key_exists( 'color', $bg ) ) {
 				$out['background'] = array( 'color' => $this->hex( $bg['color'], $path . '.background.color' ) );
 			} elseif ( true === ( $bg['image_placeholder'] ?? null ) ) {
@@ -465,7 +471,8 @@ final class NeutralDesign {
 		if ( ! is_string( $in ) ) {
 			throw new NeutralDesignException( $path, 'debe ser texto.' );
 		}
-		if ( preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $in ) || ! preg_match( '//u', $in ) ) {
+		// Sin controles C0/C1 (ni saltos ni tabuladores) ni marcas de dirección bidi.
+		if ( 1 === preg_match( '/[\x00-\x1F\x7F]/', $in ) || ! preg_match( '//u', $in ) || 1 === preg_match( '/[\x{0080}-\x{009F}\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $in ) ) {
 			throw new NeutralDesignException( $path, 'tiene caracteres no válidos.' );
 		}
 
@@ -515,7 +522,7 @@ final class NeutralDesign {
 	 * @param string $path Ruta.
 	 */
 	private function hex( $in, string $path ): string {
-		if ( ! is_string( $in ) || ! preg_match( '/^#([0-9a-f]{3}|[0-9a-f]{6})$/i', $in ) ) {
+		if ( ! is_string( $in ) || ! preg_match( '/^#([0-9a-f]{3}|[0-9a-f]{6})\z/i', $in ) ) {
 			throw new NeutralDesignException( $path, 'debe ser un color hex (#rgb o #rrggbb).' );
 		}
 
@@ -549,9 +556,9 @@ final class NeutralDesign {
 	 * @param string $path Ruta.
 	 */
 	private function family( $in, string $path ): string {
-		$family = $this->string( $in, $path, 1, 64 );
-		if ( ! preg_match( '/^[\p{L}\p{N} _.\-]+$/u', $family ) ) {
-			throw new NeutralDesignException( $path, 'sólo admite letras, números, espacios, punto, guion y guion bajo.' );
+		$family = $this->string( $in, $path, 1, 40 );
+		if ( ! preg_match( '/^\p{L}[\p{L} \-]*\z/u', $family ) || count( explode( ' ', $family ) ) > 4 || str_contains( $family, '  ' ) || str_ends_with( $family, ' ' ) ) {
+			throw new NeutralDesignException( $path, 'debe ser un nombre de fuente: sólo letras, espacios y guiones, hasta 4 palabras y 40 caracteres.' );
 		}
 
 		return $family;

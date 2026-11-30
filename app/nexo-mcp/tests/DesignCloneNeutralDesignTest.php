@@ -165,4 +165,64 @@ final class DesignCloneNeutralDesignTest extends NexoTestCase {
 		$this->assert_invalid( NeutralDesign::normalize( 'nope' ) );
 		$this->assert_invalid( NeutralDesign::normalize( $this->design( array( 'sections' => array() ) ) ), 'sections' );
 	}
+	public function test_a_trailing_newline_does_not_pass_the_anchored_checks(): void {
+		$bad                                         = $this->design();
+		$bad['tokens']['colors'][0]['value']         = "#fff\n";
+		$this->assert_invalid( NeutralDesign::normalize( $bad ), 'tokens.colors.0.value' );
+
+		$bad                                         = $this->design();
+		$bad['tokens']['fonts'][0]['family']         = "Inter\n";
+		$this->assert_invalid( NeutralDesign::normalize( $bad ), 'tokens.fonts.0.family' );
+
+		$bad                  = $this->design();
+		$bad['source']['url'] = "example.com/a\n";
+		$this->assert_invalid( NeutralDesign::normalize( $bad ), 'source.url' );
+	}
+
+	public function test_control_and_bidi_characters_are_rejected_in_texts(): void {
+		foreach ( array( "a\u{202E}b", "a\u{2066}b", "a\u{2069}b", "a\u{200F}b", "a\x07b", "a\x85b", "a\nb", "a\tb" ) as $text ) {
+			$bad = $this->design();
+			$bad['sections'][0]['children'][1]['text'] = $text;
+			$this->assert_invalid( NeutralDesign::normalize( $bad ), 'sections.0.children.1.text' );
+
+			$bad = $this->design();
+			$bad['sections'][0]['children'][3]['alt'] = $text;
+			$this->assert_invalid( NeutralDesign::normalize( $bad ), 'sections.0.children.3.alt' );
+
+			$bad = $this->design();
+			$bad['source']['title_placeholder'] = $text;
+			$this->assert_invalid( NeutralDesign::normalize( $bad ), 'source.title_placeholder' );
+		}
+	}
+
+	public function test_a_background_with_color_and_image_is_rejected(): void {
+		$bad = $this->design();
+		$bad['sections'][0]['layout']['background'] = array( 'color' => '#ffffff', 'image_placeholder' => true );
+		$this->assert_invalid( NeutralDesign::normalize( $bad ), 'layout.background' );
+
+		$ok = $this->design();
+		$ok['sections'][0]['layout']['background'] = array( 'image_placeholder' => true );
+		$this->assertIsArray( NeutralDesign::normalize( $ok ) );
+	}
+
+	public function test_source_url_accepts_underscore_hosts_and_bracketed_ipv6(): void {
+		foreach ( array( 'my_host.example.com/a', '[2001:db8::1]/page', '[::1]:8080/x', 'example.com' ) as $url ) {
+			$ok                  = $this->design();
+			$ok['source']['url'] = $url;
+			$this->assertIsArray( NeutralDesign::normalize( $ok ), $url );
+		}
+	}
+
+	public function test_font_family_must_be_a_font_name_shape(): void {
+		foreach ( array( 'Visita acme-store.com', 'Llamanos al 555 1234 Acme', 'Uno dos tres cuatro cinco', 'a_b', 'Inter:bold', 'x@y', ' Inter', str_repeat( 'a', 41 ) ) as $family ) {
+			$bad                                 = $this->design();
+			$bad['tokens']['fonts'][1]['family'] = $family;
+			$this->assert_invalid( NeutralDesign::normalize( $bad ), 'tokens.fonts.1.family' );
+		}
+		foreach ( array( 'Open Sans', 'Source-Serif Pro', 'Ñandú', 'sans-serif' ) as $family ) {
+			$ok                                 = $this->design();
+			$ok['tokens']['fonts'][1]['family'] = $family;
+			$this->assertIsArray( NeutralDesign::normalize( $ok ), $family );
+		}
+	}
 }

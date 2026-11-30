@@ -249,4 +249,110 @@ final class DesignCloneAnalyzerTest extends NexoTestCase {
 		$this->assertNotSame( array(), $result['warnings'] );
 		$this->assertIsArray( NeutralDesign::normalize( $result['design'] ) );
 	}
+	/** @return array{design: array<string, mixed>, warnings: list<array<string, string>>, stats: array<string, int>}|\WP_Error */
+	private function analyze_html( string $html, string $css = '', string $url = 'https://example.com/', ?callable $clock = null ) {
+		return ( new DesignAnalyzer( null, $clock ) )->analyze( $html, $url, '' === $css ? array() : array( $css ) );
+	}
+
+	public function test_a_font_family_that_is_source_text_does_not_come_out_verbatim(): void {
+		foreach ( array( 'Visita acme-store.com', 'Llamanos al 555 1234 Acme', 'Acme_Store', 'tienda@acme', 'Uno dos tres cuatro cinco seis' ) as $family ) {
+			$html = '<html><body style="font-family:\'' . $family . '\'"><section><h1 style="font-family:\'' . $family . '\'">Hola</h1><p>Mundo</p></section></body></html>';
+			$out  = $this->analyze_html( $html );
+
+			$this->assertIsArray( $out, $family );
+			$json = (string) wp_json_encode( $out );
+			foreach ( array( 'Visita', 'acme', 'Acme', 'Llamanos', '555', '1234', 'tienda', 'Uno dos' ) as $needle ) {
+				$this->assertStringNotContainsString( $needle, $json, $family . ' / ' . $needle );
+			}
+			$this->assertSame( 'sans-serif', array_column( $out['design']['tokens']['fonts'], 'family', 'role' )['body'] );
+		}
+	}
+
+	public function test_a_generic_family_follows_the_declared_generic_keyword(): void {
+		$out = $this->analyze_html( '<html><body style="font-family:\'Hola 99\', monospace"><section><p>x</p></section></body></html>' );
+
+		$this->assertSame( 'monospace', array_column( $out['design']['tokens']['fonts'], 'family', 'role' )['body'] );
+	}
+
+	public function test_real_font_names_survive(): void {
+		$out = $this->analyze_html( '<html><body style="font-family:\'Open Sans\', sans-serif"><section><p>x</p></section></body></html>' );
+
+		$this->assertSame( 'Open Sans', array_column( $out['design']['tokens']['fonts'], 'family', 'role' )['body'] );
+	}
+
+	public function test_var_amplification_is_bounded(): void {
+		$css  = ':root{--s:' . str_repeat( 'y', 1000 ) . ';--m:' . str_repeat( 'var(--s) ', 1000 ) . '} .a{color:' . str_repeat( 'var(--m) ', 1000 ) . '}';
+		$html = '<html><body><section class="a"><p class="a">Hola</p></section></body></html>';
+
+		$limit = ini_get( 'memory_limit' );
+		ini_set( 'memory_limit', (string) ( memory_get_usage( true ) + 64 * 1048576 ) ); // phpcs:ignore
+		try {
+			$out = $this->analyze_html( $html, $css );
+		} finally {
+			ini_set( 'memory_limit', (string) $limit ); // phpcs:ignore
+		}
+
+		$this->assertIsArray( $out );
+		$this->assertArrayNotHasKey( 'color', $out['design']['sections'][0]['children'][0]['style'] ?? array() );
+	}
+
+	public function test_a_var_within_the_caps_still_resolves(): void {
+		$out = $this->analyze_html( '<html><body><section><p class="a">Hola</p></section></body></html>', ':root{--c:#112233;--d:var(--c)} .a{color:var(--d)}' );
+
+		$this->assertSame( '#112233', $out['design']['sections'][0]['children'][0]['style']['color'] );
+	}
+
+	public function test_long_paths_underscore_hosts_and_ipv6_urls_do_not_fail_the_analysis(): void {
+		$html = '<html><body><section><h1>Hola</h1></section></body></html>';
+
+		foreach ( array( 'https://my_host.example.com/' . str_repeat( 'a', 600 ), 'http://[2001:db8::1]/page', 'http://[2001:db8::1]:8080/' . str_repeat( 'b', 400 ), 'https://example.com:8443/a/b?x=1#y', 'https://ejemplo.com/ñandú' ) as $url ) {
+			$out = $this->analyze_html( $html, '', $url );
+
+			$this->assertIsArray( $out, $url );
+			$this->assertLessThanOrEqual( 300, strlen( $out['design']['source']['url'] ), $url );
+			$this->assertStringNotContainsString( '?', $out['design']['source']['url'] );
+		}
+		$this->assertSame( 'my_host.example.com/a', substr( $this->analyze_html( $html, '', 'https://my_host.example.com/a' )['design']['source']['url'], 0, 21 ) );
+	}
+
+	private function many_paragraphs( int $count ): string {
+		return '<html><body><section>' . str_repeat( '<p class="x">Texto de ejemplo</p>', $count ) . '</section></body></html>';
+	}
+
+	public function test_the_time_budget_stops_gracefully_with_a_warning(): void {
+		$calls = 0;
+		$clock = static function () use ( &$calls ): float {
+			return ++$calls > 6 ? 1000.0 : 0.0;
+		};
+
+		$out = $this->analyze_html( $this->many_paragraphs( 300 ), '', 'https://example.com/', $clock );
+
+		$this->assertIsArray( $out );
+		$this->assertLessThan( 300, $out['stats']['nodes'] );
+		$this->assertNotSame( array(), $out['warnings'] );
+		$this->assertSame( 'design', $out['warnings'][0]['source'] );
+		$this->assertSame( $out['design'], NeutralDesign::normalize( $out['design'] ) );
+	}
+
+	public function test_the_node_cap_stops_the_walk_early_and_the_design_stays_valid(): void {
+		$out = $this->analyze_html( $this->many_paragraphs( 5000 ) );
+
+		$this->assertIsArray( $out );
+		$this->assertSame( NeutralDesign::MAX_NODES, $out['stats']['nodes'] );
+		$this->assertNotSame( array(), $out['warnings'] );
+	}
+
+	public function test_thousands_of_rules_and_elements_finish_in_bounded_time(): void {
+		$css = '';
+		for ( $i = 0; $i < 2500; $i++ ) {
+			$css .= '.x{color:#' . sprintf( '%06x', $i + 1 ) . ';font-size:' . ( 10 + $i % 30 ) . 'px}';
+		}
+
+		$start = microtime( true );
+		$out   = $this->analyze_html( $this->many_paragraphs( 20000 ), $css );
+		$time  = microtime( true ) - $start;
+
+		$this->assertIsArray( $out );
+		$this->assertLessThan( 15.0, $time, 'el análisis tiene un tope de tiempo y de trabajo' );
+	}
 }

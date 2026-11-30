@@ -24,7 +24,9 @@ namespace NexoDev\NexoMCP\DesignClone;
  *   (y sus lados), border-radius, display, flex-direction, grid-template-columns, gap, width, height.
  * - Unidades: px, rem/em (×16) y pt; porcentajes, vw, calc(), etc. se descartan. Colores: hex, rgb[a], hsl[a] y
  *   nombres básicos; la transparencia total se ignora.
- * - Topes: 512 KB por hoja, 2500 reglas en total.
+ * - Topes: 512 KB por hoja, 2500 reglas en total; una variable de más de 256 bytes se ignora, un valor admite hasta 32
+ *   `var()` y no puede pasar de 512 bytes ya expandido (si no, se descarta la declaración); la familia de fuente sólo
+ *   admite forma de nombre de fuente (ver `font_name()`).
  *
  * @internal
  */
@@ -32,6 +34,11 @@ final class CssReader {
 
 	public const MAX_BYTES = 524288;
 	public const MAX_RULES = 2500;
+
+	private const MAX_VAR_BYTES   = 256;
+	private const MAX_VALUE_BYTES = 512;
+	private const MAX_VAR_USES    = 32;
+	private const MAX_MEMO        = 5000;
 
 	private const PROPS = array(
 		'color',
@@ -136,6 +143,13 @@ final class CssReader {
 	private bool $truncated = false;
 
 	/**
+	 * Estilos ya resueltos por firma de elemento.
+	 *
+	 * @var array<string, array<string, mixed>>
+	 */
+	private array $memo = array();
+
+	/**
 	 * Cantidad de reglas leídas.
 	 */
 	public function rule_count(): int {
@@ -155,6 +169,8 @@ final class CssReader {
 	 * @param string $css CSS.
 	 */
 	public function add( string $css ): void {
+		$this->memo = array();
+
 		if ( strlen( $css ) > self::MAX_BYTES ) {
 			$css             = substr( $css, 0, self::MAX_BYTES );
 			$this->truncated = true;
@@ -204,6 +220,12 @@ final class CssReader {
 	 *     padding, margin ({top,right,bottom,left}), radius, display, direction, columns, gap, width, height (enteros en px).
 	 */
 	public function computed( string $tag, array $classes, ?string $id, string $inline = '' ): array {
+		$signature = $tag . '|' . implode( ' ', $classes ) . '|' . (string) $id . '|' . $inline;
+
+		if ( isset( $this->memo[ $signature ] ) ) {
+			return $this->memo[ $signature ];
+		}
+
 		$raw = array();
 
 		foreach ( $this->matching( $tag, $classes, $id ) as $index ) {
@@ -218,7 +240,13 @@ final class CssReader {
 			}
 		}
 
-		return $this->typed( $raw );
+		$typed = $this->typed( $raw );
+
+		if ( count( $this->memo ) < self::MAX_MEMO && strlen( $signature ) <= 512 ) {
+			$this->memo[ $signature ] = $typed;
+		}
+
+		return $typed;
 	}
 
 	/**
@@ -314,23 +342,37 @@ final class CssReader {
 	}
 
 	/**
-	 * Primera familia útil de una lista `font-family`.
+	 * Familia de fuente con forma de nombre de fuente, o una genérica.
+	 *
+	 * Sólo letras (unicode), espacios y guiones, hasta 4 palabras y 40 caracteres. Un candidato con dígitos, puntos,
+	 * guiones bajos, `@`, `:` u otra cosa se descarta entero (no se «limpia»): así un texto del sitio de origen metido en
+	 * `font-family` no llega al diseño. Si no queda ninguno se usa la palabra genérica declarada (`monospace`, `serif`;
+	 * `cursive`/`fantasy` cuentan como `serif`) o `sans-serif`.
 	 *
 	 * @param string $value Valor.
 	 */
-	public static function font_name( string $value ): ?string {
+	public static function font_name( string $value ): string {
+		$generic = 'sans-serif';
+
 		foreach ( explode( ',', $value ) as $candidate ) {
 			$name = trim( $candidate, " \t\n\r\"'" );
+			$key  = strtolower( $name );
 
-			if ( '' === $name || in_array( strtolower( $name ), self::GENERIC_FAMILIES, true ) ) {
+			if ( in_array( $key, array( 'monospace', 'ui-monospace' ), true ) ) {
+				$generic = 'monospace';
+			} elseif ( in_array( $key, array( 'serif', 'ui-serif', 'cursive', 'fantasy' ), true ) && 'monospace' !== $generic ) {
+				$generic = 'serif';
+			}
+
+			if ( '' === $name || in_array( $key, self::GENERIC_FAMILIES, true ) ) {
 				continue;
 			}
-			if ( preg_match( '/^[\p{L}\p{N} _.\-]{1,64}$/u', $name ) ) {
+			if ( strlen( $name ) <= 80 && mb_strlen( $name ) <= 40 && 1 === preg_match( '/^\p{L}[\p{L} \-]*\z/u', $name ) && count( explode( ' ', $name ) ) <= 4 && ! str_contains( $name, '  ' ) ) {
 				return $name;
 			}
 		}
 
-		return null;
+		return $generic;
 	}
 
 	/**
@@ -368,7 +410,7 @@ final class CssReader {
 
 			if ( ':root' === $selector || 'html' === $selector ) {
 				foreach ( $this->raw_declarations( $body ) as $decl ) {
-					if ( str_starts_with( $decl[0], '--' ) ) {
+					if ( str_starts_with( $decl[0], '--' ) && strlen( $decl[1] ) <= self::MAX_VAR_BYTES ) {
 						$this->vars[ $decl[0] ] = $decl[1];
 					}
 				}
@@ -540,7 +582,14 @@ final class CssReader {
 	 * @param string                $value Valor.
 	 */
 	private function apply( array &$raw, string $prop, string $value ): void {
-		$value = $this->resolve_vars( $value );
+		$resolved = $this->resolve_vars( $value );
+
+		// Valor que no se puede expandir dentro de los topes: se descarta la declaración.
+		if ( null === $resolved ) {
+			return;
+		}
+
+		$value = $resolved;
 
 		switch ( $prop ) {
 			case 'background':
@@ -583,8 +632,15 @@ final class CssReader {
 	 * Resuelve las variables var().
 	 *
 	 * @param string $value Valor con posibles `var(--x[, respaldo])`.
+	 * @return string|null Valor expandido, o null si supera los topes.
 	 */
-	private function resolve_vars( string $value ): string {
+	private function resolve_vars( string $value ): ?string {
+		if ( strlen( $value ) > self::MAX_VALUE_BYTES * 4 && false !== stripos( $value, 'var(' ) ) {
+			return null;
+		}
+
+		$uses = 0;
+
 		for ( $pass = 0; $pass < 2; $pass++ ) {
 			if ( false === stripos( $value, 'var(' ) ) {
 				break;
@@ -592,9 +648,17 @@ final class CssReader {
 
 			$value = (string) preg_replace_callback(
 				'/var\(\s*(--[a-z0-9_-]+)\s*(?:,\s*([^()]*))?\)/i',
-				fn( array $m ): string => $this->vars[ $m[1] ] ?? ( $m[2] ?? '' ),
+				function ( array $m ) use ( &$uses ): string {
+					++$uses;
+
+					return $uses > self::MAX_VAR_USES ? '' : ( $this->vars[ $m[1] ] ?? ( $m[2] ?? '' ) );
+				},
 				$value
 			);
+
+			if ( $uses > self::MAX_VAR_USES || strlen( $value ) > self::MAX_VALUE_BYTES ) {
+				return null;
+			}
 		}
 
 		return $value;
@@ -622,9 +686,8 @@ final class CssReader {
 			$out['bg_image'] = true;
 		}
 
-		$family = isset( $raw['font-family'] ) ? self::font_name( $raw['font-family'] ) : null;
-		if ( null !== $family ) {
-			$out['font_family'] = $family;
+		if ( isset( $raw['font-family'] ) ) {
+			$out['font_family'] = self::font_name( $raw['font-family'] );
 		}
 
 		$size = isset( $raw['font-size'] ) ? self::to_px( $raw['font-size'] ) : null;

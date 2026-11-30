@@ -36,6 +36,11 @@ final class DesignAnalyzer {
 
 	public const MAX_STYLESHEETS = 5;
 
+	/** Segundos que puede tardar un análisis antes de devolver lo armado hasta ahí. */
+	public const TIME_BUDGET = 10.0;
+
+	private const MAX_URL = 300;
+
 	private const MAX_HTML     = 2097152;
 	private const MAX_ELEMENTS = 20000;
 	private const FILLER       = 'Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur excepteur sint occaecat cupidatat non proident sunt in culpa qui officia deserunt mollit anim id est laborum';
@@ -104,6 +109,34 @@ final class DesignAnalyzer {
 	private $dom_check;
 
 	/**
+	 * Reloj en segundos (inyectable en las pruebas).
+	 *
+	 * @var callable(): float
+	 */
+	private $clock;
+
+	/**
+	 * Límite de tiempo del análisis en curso.
+	 *
+	 * @var float
+	 */
+	private float $deadline = 0.0;
+
+	/**
+	 * Si se agotó el tiempo.
+	 *
+	 * @var bool
+	 */
+	private bool $timed_out = false;
+
+	/**
+	 * Estilo resuelto por elemento (el análisis lo pide varias veces).
+	 *
+	 * @var \WeakMap<\DOMElement, array<string, mixed>>|null
+	 */
+	private ?\WeakMap $styles = null;
+
+	/**
 	 * Lector de CSS de la página en curso.
 	 *
 	 * @var CssReader
@@ -149,10 +182,12 @@ final class DesignAnalyzer {
 	/**
 	 * Constructor.
 	 *
-	 * @param (callable(): bool)|null $dom_available Prueba de disponibilidad de `DOMDocument` (por defecto la real).
+	 * @param (callable(): bool)|null  $dom_available Prueba de disponibilidad de `DOMDocument` (por defecto la real).
+	 * @param (callable(): float)|null $clock         Reloj en segundos (por defecto `microtime( true )`).
 	 */
-	public function __construct( ?callable $dom_available = null ) {
+	public function __construct( ?callable $dom_available = null, ?callable $clock = null ) {
 		$this->dom_check = $dom_available ?? static fn(): bool => class_exists( 'DOMDocument' );
+		$this->clock     = $clock ?? static fn(): float => microtime( true );
 	}
 
 	/**
@@ -209,6 +244,9 @@ final class DesignAnalyzer {
 		}
 
 		$this->css       = new CssReader();
+		$this->styles    = new \WeakMap();
+		$this->timed_out = false;
+		$this->deadline  = ( $this->clock )() + self::TIME_BUDGET;
 		$this->nodes     = 0;
 		$this->elements  = 0;
 		$this->truncated = false;
@@ -258,7 +296,12 @@ final class DesignAnalyzer {
 		}
 
 		$warnings = array();
-		if ( $this->was_trimmed() ) {
+		if ( $this->ran_out_of_time() ) {
+			$warnings[] = array(
+				'source'  => 'design',
+				'message' => __( 'El análisis superó el tiempo máximo: el diseño se armó con lo leído hasta ahí.', 'nexo-mcp' ),
+			);
+		} elseif ( $this->was_trimmed() ) {
 			$warnings[] = array(
 				'source'  => 'design',
 				'message' => __( 'La página es muy grande: el diseño se recortó a los topes de secciones, nodos, profundidad o reglas de CSS.', 'nexo-mcp' ),
@@ -346,12 +389,15 @@ final class DesignAnalyzer {
 	 */
 	public static function source_url( string $url ): string {
 		$p    = wp_parse_url( $url );
-		$host = is_array( $p ) ? strtolower( $p['host'] ?? '' ) : '';
-		$port = is_array( $p ) && isset( $p['port'] ) ? ':' . $p['port'] : '';
-		$path = is_array( $p ) ? ( $p['path'] ?? '' ) : '';
+		$host = is_array( $p ) ? strtolower( (string) ( $p['host'] ?? '' ) ) : '';
+		$host = (string) preg_replace( '/[^a-z0-9._\-\[\]:]/', '', $host );
+		$host = 1 === preg_match( '/^(\[[0-9a-f:.]+\]|[a-z0-9._\-]+)\z/', $host ) ? $host : 'sitio';
+		$port = is_array( $p ) && isset( $p['port'] ) ? ':' . (int) $p['port'] : '';
+		$path = is_array( $p ) ? (string) ( $p['path'] ?? '' ) : '';
 		$path = (string) preg_replace( '/[^A-Za-z0-9._~\/\-%]/', '', $path );
+		$path = '/' === $path ? '' : $path;
 
-		return ( '' === $host ? 'sitio' : $host ) . $port . ( '/' === $path ? '' : $path );
+		return substr( $host . $port . $path, 0, self::MAX_URL );
 	}
 
 	/**
@@ -395,7 +441,7 @@ final class DesignAnalyzer {
 		$has_hero = false;
 
 		foreach ( $units as $unit ) {
-			if ( count( $sections ) >= NeutralDesign::MAX_SECTIONS ) {
+			if ( count( $sections ) >= NeutralDesign::MAX_SECTIONS || $this->exhausted() ) {
 				$this->truncated = true;
 				break;
 			}
@@ -634,6 +680,10 @@ final class DesignAnalyzer {
 			if ( $child instanceof \DOMText ) {
 				$buf .= ' ' . $child->data;
 			} elseif ( $child instanceof \DOMElement ) {
+				if ( $this->exhausted() ) {
+					$this->truncated = true;
+					break;
+				}
 				if ( $this->skipped( $child ) ) {
 					continue;
 				}
@@ -661,8 +711,12 @@ final class DesignAnalyzer {
 	 * @return list<array<string, mixed>>
 	 */
 	private function element( \DOMElement $el, int $depth, string $dir, ?string $inherit ): array {
-		if ( $this->skipped( $el ) || ++$this->elements > self::MAX_ELEMENTS ) {
-			$this->truncated = $this->truncated || $this->elements > self::MAX_ELEMENTS;
+		if ( $this->exhausted() || ++$this->elements > self::MAX_ELEMENTS ) {
+			$this->truncated = true;
+			return array();
+		}
+
+		if ( $this->skipped( $el ) ) {
 			return array();
 		}
 
@@ -989,11 +1043,45 @@ final class DesignAnalyzer {
 	 * @return array<string, mixed>
 	 */
 	private function style_of( \DOMElement $el ): array {
+		if ( null !== $this->styles && isset( $this->styles[ $el ] ) ) {
+			return $this->styles[ $el ];
+		}
+
 		$classes = preg_split( '/\s+/', trim( $el->getAttribute( 'class' ) ), -1, PREG_SPLIT_NO_EMPTY );
 		$classes = false === $classes ? array() : $classes;
 		$id      = $el->getAttribute( 'id' );
 
-		return $this->css->computed( strtolower( $el->tagName ), $classes, '' === $id ? null : $id, $el->getAttribute( 'style' ) );
+		$style = $this->css->computed( strtolower( $el->tagName ), $classes, '' === $id ? null : $id, $el->getAttribute( 'style' ) );
+
+		if ( null !== $this->styles ) {
+			$this->styles[ $el ] = $style;
+		}
+
+		return $style;
+	}
+
+	/**
+	 * Si ya no conviene seguir: se llegó al tope de nodos o se agotó el tiempo.
+	 */
+	private function exhausted(): bool {
+		if ( $this->timed_out || $this->nodes >= NeutralDesign::MAX_NODES ) {
+			return true;
+		}
+
+		if ( ( $this->clock )() > $this->deadline ) {
+			$this->timed_out = true;
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Si se agotó el tiempo del análisis.
+	 */
+	private function ran_out_of_time(): bool {
+		return $this->timed_out;
 	}
 
 	/**
