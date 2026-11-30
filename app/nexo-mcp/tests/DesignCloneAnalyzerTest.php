@@ -342,6 +342,18 @@ final class DesignCloneAnalyzerTest extends NexoTestCase {
 		$this->assertNotSame( array(), $out['warnings'] );
 	}
 
+	public function test_the_node_cap_reached_inside_nested_containers_keeps_the_design_valid(): void {
+		// Filas flex anidadas: cada nivel es un contenedor propio que se cierra después de que sus hijos llegan al tope.
+		$row  = '<div style="display:flex">' . str_repeat( '<p>texto</p>', 200 ) . '</div>';
+		$html = '<html><body><section>' . str_repeat( '<div style="display:flex;padding:8px"><div style="display:flex;margin:4px">' . $row . $row . '</div></div>', 3 ) . '</section></body></html>';
+
+		$out = $this->analyze_html( $html );
+
+		$this->assertIsArray( $out, 'llegar al tope dentro de contenedores no invalida el diseño' );
+		$this->assertLessThanOrEqual( NeutralDesign::MAX_NODES, $out['stats']['nodes'] );
+		$this->assertNotSame( array(), $out['warnings'] );
+	}
+
 	public function test_thousands_of_rules_and_elements_finish_in_bounded_time(): void {
 		$css = '';
 		for ( $i = 0; $i < 2500; $i++ ) {

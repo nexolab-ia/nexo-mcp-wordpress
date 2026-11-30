@@ -817,10 +817,13 @@ final class DesignAnalyzer {
 			return $this->children( $el, $depth, $dir, $inherit );
 		}
 
+		// El contenedor reserva su lugar antes que sus hijos: si los hijos llegan al tope, el diseño no lo pasa por él.
+		++$this->nodes;
 		$layout   = $this->layout( $style );
 		$children = $this->children( $el, $depth + 1, $layout['direction'], $inherit );
 
 		if ( array() === $children ) {
+			--$this->nodes;
 			return array();
 		}
 
@@ -832,6 +835,7 @@ final class DesignAnalyzer {
 		) === $layout && array() === $own_style;
 
 		if ( $plain && ( 1 === count( $children ) || 'column' === $dir ) ) {
+			--$this->nodes; // Se aplana: no ocupa lugar.
 			return $children;
 		}
 
@@ -848,7 +852,6 @@ final class DesignAnalyzer {
 		if ( array() !== $own_style ) {
 			$node['style'] = $own_style;
 		}
-		++$this->nodes;
 
 		return array( $node );
 	}
