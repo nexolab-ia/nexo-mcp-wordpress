@@ -40,13 +40,17 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
   con la casilla apagada deja las 5 tablas y con la casilla encendida las borra; las opciones siguen. Al terminar
   restaura tablas (`Installer::install()`), nombre de tabla y ajustes, aun si falla. Sale distinto de 0 si algo falla.
   Localmente corre aislado en OrbStack (otro `COMPOSE_PROJECT_NAME` y `NEXO_WP_PORT`), sin tocar el sitio de 8080.
+  Avisos de la review (L7, «Realiza la correcion»): fuera de la CI (`CI` vacía) el script se niega a correr, sin tocar
+  nada y con salida distinta de 0, si `COMPOSE_PROJECT_NAME` no está o es `nexo-mcp`; la restauración comprueba cada
+  paso y, si alguno falla, lo dice y el script sale distinto de 0; (c) y (d) comprueban que las filas a borrar existen
+  antes de la limpieza.
 - S6. Pruebas PHPUnit con RED primero por regla (S1-S4), docs (README, readme.txt changelog) y versión 1.15.0.
 
 ## Tasks
 
 - [x] T1 (S1, S2, S3) Retención de auditoría, limpieza de límites vencidos y casilla de desinstalar. Ruta: worker. Risk: item 1 (borra datos guardados). Commit: 54eddf2, 543b21e.
 - [x] T2 (S4) Divi por `CachePurger` y 5 proveedores nuevos. Ruta: worker. Risk: item 3 (cambia el vaciado que usan escrituras existentes) e item 6 (sin pruebas contra los plugins reales). Commit: be5a403, 543b21e.
-- [x] T4 (S7) Script `tools/prueba_datos_mysql.sh`, paso en la CI e2e y docs. Ruta: worker (respaldo de contexto). Risk: item 5 (cambia la CI). Commit: 3874257.
+- [ ] T4 (S7) Script `tools/prueba_datos_mysql.sh`, paso en la CI e2e y docs. Ruta: worker (respaldo de contexto). Risk: item 5 (cambia la CI). Commit: 3874257, 5b9321a.
 - [x] T3 (S6) Docs, versión 1.15.0, suite completa. Ruta: padre inline. Risk: none. Commit: ver L3.
 
 ## Log
@@ -91,3 +95,6 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
 - L6 (2026-11-30) T4 (worker) en 3874257: corrida real aislada en OrbStack (proyecto `nexo-mcp-mysqltest`, puerto 8091,
   bajado con `down -v`): 24 OK, exit 0, 18,8 s. Chequeo negativo (expectativa cambiada) → FALLA y exit 1, con
   restauración igual. (d) guardó `Table 'wordpress.wp_nexo_mcp_rate_limits' doesn't exist`. shellcheck no disponible.
+- L7 (2026-11-30) PR #57. Review nativa `review-6a2991ed490de3f7` aprobada con avisos R1-001/R3-003 (sin guarda de
+  aislamiento), R3-001 (restauración sin comprobar), R3-002 (sin precondición en (c)/(d)). Pedido verbatim: «Realiza la
+  correcion». Se reabre T4 para esos avisos.
