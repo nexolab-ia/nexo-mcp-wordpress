@@ -105,3 +105,9 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   avisos, 0 URL/host/marca/palabras del origen. Elementor 4.4.2 atómico: borradores 14 y 16, `_elementor_data` válido,
   render sin avisos, sin URL de origen; propuesta con `update-kit-globals`. 127.0.0.1, 169.254.169.254, localhost:8094 y
   `db` rechazados sin escribir. Divi 5: SKIP (comercial, no instalado).
+- L10 (2026-11-30) Entrega. Respuestas: «4 PR encadenados (Recomendada)» y «Exigir mcp:builders (Recomendada)»: «Más
+  estricto: un token solo de lectura general no puede disparar pedidos salientes». `PermissionPolicy::
+  can_module_read_outbound` (d9a98cc, RED método inexistente → verde) y prueba a nivel herramienta con README/readme.txt.
+  Verificación independiente: 83 herramientas × 19 escenarios, sólo cambia `analyze-site-design` (connect+read → DENY,
+  +builders → ALLOW; sólo lectura no la bloquea). Aviso: un token emitido en «Solo revisar» no trae `mcp:builders`
+  (documentado). Suite 3284 OK.
