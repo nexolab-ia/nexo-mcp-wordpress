@@ -139,6 +139,28 @@ final class DesignCloneGutenbergMapperTest extends NexoTestCase {
 
 	#[RunInSeparateProcess]
 	#[PreserveGlobalState( false )]
+	public function test_seccion_con_columnas_aplica_relleno_y_fondo_una_sola_vez(): void {
+		$design  = $this->design(
+			array( array( 'type' => 'divider' ), array( 'type' => 'divider' ), array( 'type' => 'divider' ) ),
+			array(
+				'direction'  => 'row',
+				'columns'    => 3,
+				'padding'    => array( 'top' => 80, 'right' => 24, 'bottom' => 80, 'left' => 24 ),
+				'background' => array( 'color' => '#1a73e8' ),
+			)
+		);
+		$content = $this->content( $this->draft( $design )['post_id'] );
+
+		$this->assertSame( 1, substr_count( $content, 'background-color:#1a73e8' ) );
+		$this->assertSame( 1, substr_count( $content, 'padding-top:80px' ) );
+		$this->assertSame( 1, substr_count( $content, '"background":"#1a73e8"' ) );
+		$this->assertSame( 'core/group', parse_blocks( $content )[0]['blockName'] );
+		$this->assertSame( 'core/columns', parse_blocks( $content )[0]['innerBlocks'][0]['blockName'] );
+		$this->assertArrayNotHasKey( 'style', parse_blocks( $content )[0]['innerBlocks'][0]['attrs'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
 	public function test_seccion_en_fila_usa_flex_y_header_footer_usan_su_etiqueta(): void {
 		$content = $this->content( $this->draft( $this->design( array( array( 'type' => 'divider' ) ), array( 'direction' => 'row', 'align' => 'center' ), 'header' ) )['post_id'] );
 		$group   = parse_blocks( $content )[0];

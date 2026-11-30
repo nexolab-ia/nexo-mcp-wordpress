@@ -177,7 +177,25 @@ final class DesignCloneDivi5MapperTest extends NexoTestCase {
 		$this->assertSame( array(), $result['warnings'] );
 		$this->assertSame( 0, $result['stats']['dropped'] );
 		$this->assertGreaterThan( 10, $result['stats']['nodes'] );
-		$this->assertStringContainsString( (string) $result['post_id'], $result['edit_url'] . 'p' . $result['post_id'] );
+	}
+
+	public function test_edit_url_is_the_preview_url_with_et_fb(): void {
+		// El stub de `add_query_arg()` ignora los argumentos: se usa una versión real sólo en este espacio de nombres.
+		eval( 'namespace NexoDev\\NexoMCP\\DesignClone; function add_query_arg( $key, $value, $url ) { return $url . ( false === strpos( $url, "?" ) ? "?" : "&" ) . $key . "=" . $value; }' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged
+
+		$result = $this->mapper()->create_draft( $this->design(), 'Clon' );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'https://example.test/?p=' . $result['post_id'] . '&preview=true&et_fb=1', $result['edit_url'] );
+	}
+
+	public function test_edit_url_falls_back_to_the_admin_editor_without_a_preview_url(): void {
+		eval( 'namespace NexoDev\\NexoMCP\\Builders; function get_preview_post_link( $post = null ) { return null; }' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged
+
+		$result = $this->mapper()->create_draft( $this->design(), 'Clon' );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'https://example.test/wp-admin/post.php?post=' . $result['post_id'] . '&action=edit', $result['edit_url'] );
 	}
 
 	public function test_a_spacer_is_a_hidden_divider_with_padding(): void {

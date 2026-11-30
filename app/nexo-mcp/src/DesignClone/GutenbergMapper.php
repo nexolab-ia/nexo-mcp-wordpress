@@ -243,7 +243,10 @@ final class GutenbergMapper implements DesignMapper {
 		$inner  = $this->children( is_array( $section['children'] ?? null ) ? $section['children'] : array(), $path );
 
 		if ( (int) ( $layout['columns'] ?? 1 ) > 1 ) {
-			$columns = $this->columns( $layout, array(), $inner );
+			// Relleno y fondo van sólo en el grupo exterior: en `core/columns` se aplicarían dos veces.
+			$bare = $layout;
+			unset( $bare['padding'], $bare['background'] );
+			$columns = $this->columns( $bare, array(), $inner );
 			$inner   = array( $columns );
 			// El grupo ya no reparte: lo hace `core/columns`.
 			$layout['direction'] = 'column';
