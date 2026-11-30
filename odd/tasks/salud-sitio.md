@@ -50,7 +50,7 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
 
 - [x] T1 (S1, S2, S3) Retención de auditoría, limpieza de límites vencidos y casilla de desinstalar. Ruta: worker. Risk: item 1 (borra datos guardados). Commit: 54eddf2, 543b21e.
 - [x] T2 (S4) Divi por `CachePurger` y 5 proveedores nuevos. Ruta: worker. Risk: item 3 (cambia el vaciado que usan escrituras existentes) e item 6 (sin pruebas contra los plugins reales). Commit: be5a403, 543b21e.
-- [ ] T4 (S7) Script `tools/prueba_datos_mysql.sh`, paso en la CI e2e y docs. Ruta: worker (respaldo de contexto). Risk: item 5 (cambia la CI). Commit: 3874257, 5b9321a.
+- [x] T4 (S7) Script `tools/prueba_datos_mysql.sh`, paso en la CI e2e y docs. Ruta: worker (respaldo de contexto). Risk: item 5 (cambia la CI). Commit: 3874257, 5b9321a, e2e1727.
 - [x] T3 (S6) Docs, versión 1.15.0, suite completa. Ruta: padre inline. Risk: none. Commit: ver L3.
 
 ## Log
@@ -98,3 +98,5 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
 - L7 (2026-11-30) PR #57. Review nativa `review-6a2991ed490de3f7` aprobada con avisos R1-001/R3-003 (sin guarda de
   aislamiento), R3-001 (restauración sin comprobar), R3-002 (sin precondición en (c)/(d)). Pedido verbatim: «Realiza la
   correcion». Se reabre T4 para esos avisos.
+- L8 (2026-11-30) Avisos de L7 cerrados en e2e1727 (worker): guarda de aislamiento (salida 2 sin crear contenedores), restauración
+  comprobada paso a paso (FALLA y salida 1 si falla), precondiciones en (c)/(d). Corrida aislada `nexo-mcp-fix`: todo OK, exit 0.
