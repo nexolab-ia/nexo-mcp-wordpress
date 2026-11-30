@@ -36,8 +36,8 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
 
 ## Tasks
 
-- [ ] T1 (S2) Lector seguro de URL (`src/DesignClone/SafeFetcher.php`): esquemas, IP pública por DNS en cada salto,
-  redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF).
+- [x] T1 (S2) Lector seguro de URL (`src/DesignClone/SafeFetcher.php`): esquemas, IP pública por DNS en cada salto,
+  redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215.
 - [ ] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
   herramienta `analyze-site-design`. Ruta: worker. Risk: none salvo lo que herede de T1.
 - [ ] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker.
@@ -59,3 +59,9 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   Diseño global: `update-kit-globals` (`:727`), `set-divi-global-color` (`:375`), `set-divi-typography`. HTTP saliente
   sólo con `wp_safe_remote_*` (`ClientRegistry.php:108`); `LocalEnvironment::is_private_ip` (`:57-115`) reutilizable. No
   hay DOMDocument ni parser de CSS en `src/`; `composer.json` sólo exige `ext-json`.
+- L3 (2026-11-30) T1 (worker). Verificación independiente: sin bypass de parseo ni de redirecciones; encontró DNS
+  rebinding (WordPress revalida con otra resolución y no bloquea 169.254/16 ni 100.64/10). Corregido fijando la IP
+  validada con `CURLOPT_RESOLVE` por salto (7c2c5e4, comprobado con curl real: el servidor interno no recibe nada) y
+  negándose sin pedir nada si no hay curl (60d6215; en WP 6.9 `http_api_transports` no se consulta). Más rangos bloqueados
+  (6to4, Teredo, 64:ff9b:1::/48, fec0::/10, 192.88.99.0/24) y `%`/`\` rechazados. 35 pruebas; suite 3149 OK. Residuales
+  documentados: proxy de WordPress, plugin que corta con `pre_http_request`, IP literales sin anclar (no hay DNS).
