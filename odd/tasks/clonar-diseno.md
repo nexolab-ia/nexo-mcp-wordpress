@@ -38,8 +38,8 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
 
 - [x] T1 (S2) Lector seguro de URL (`src/DesignClone/SafeFetcher.php`): esquemas, IP pública por DNS en cada salto,
   redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215, 1977440.
-- [ ] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
-  herramienta `analyze-site-design`. Ruta: worker. Risk: none salvo lo que herede de T1.
+- [x] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
+  herramienta `analyze-site-design`. Ruta: worker. Risk: item 2 (nueva entrada de lectura saliente). Commit: 71edd0d, 71d51b7.
 - [ ] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker.
 - [ ] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5).
 - [ ] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4).
@@ -69,3 +69,11 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   1977440: si el anclaje falla el pedido no sale (`PinFailure`), se anclan todas las IP validadas (y el host con y sin punto
   final), tope total de 20 s por lectura (`nexo_mcp_clone_timeout`), URL recortada y espacios del `Location`
   codificados, pruebas del resolvedor y de curl por defecto. 43 pruebas; suite 3157 OK.
+- L5 (2026-11-30) T2 (worker) en 71edd0d: formato neutro v1 (`NeutralDesign`), `CssReader`, `DesignAnalyzer`,
+  `SiteDesignReader`, herramienta `analyze-site-design` (lectura, mismo permiso que `get-design-system`). La suite al límite
+  de 128 MB ya estaba al borde en la base; `WP_Test_State::reset()` libera ciclos (`gc_collect_cycles`). Verificación
+  independiente: S4 sin fugas (32 canales probados) salvo nombres de fuente libres; defectos D1 (`var()` encadenados →
+  memoria agotada con ~20 KB de CSS) y D2 (155 s con 2500 reglas × 20 000 elementos). Corregidos en 71d51b7: tope a la
+  expansión de `var()`, caché de estilos, corte al llegar a 400 nodos, presupuesto de 10 s; validador con `\z`, sin
+  controles ni bidi; `source.url` normalizada; nombres de fuente con forma de fuente o genérico. D2 ahora 0,02 s.
+  Aviso abierto: con alcances OAuth, `mcp:read` alcanza (igual que `get-design-system`).
