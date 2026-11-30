@@ -40,7 +40,7 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215, 1977440.
 - [x] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
   herramienta `analyze-site-design`. Ruta: worker. Risk: item 2 (nueva entrada de lectura saliente). Commit: 71edd0d, 71d51b7, 6111fe6, b367e7e.
-- [ ] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker.
+- [x] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker. Risk: none (sólo crea borradores nuevos; Elementor real se prueba en T6). Commit: 6ce16c1.
 - [ ] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5).
 - [ ] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4).
 - [ ] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: padre.
@@ -83,3 +83,9 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   en b367e7e: lector de CSS lineal (hojas hostiles de 512 KB: 1,65 s → 0,017 s), corte en `MAX_RULES`, CSS dentro del
   presupuesto de análisis, lectura total con tope de 25 s (página 20 s, hojas con lo que quede, 5 s para analizar).
   f4d63f6: `memory_limit` 512M en `phpunit.xml.dist` (con 128M por defecto, PHP 8.1 quedaba a 1 MB del límite).
+- L7 (2026-11-30) T3 (worker) en 6ce16c1: `DesignMapper`, `MapperRegistry` (orden fijo elementor4, divi5, gutenberg;
+  las clases que faltan se saltean), `Elementor4Mapper`, `CloneSiteDesign`, herramienta `clone-site-design` (escritura,
+  mismo permiso que `create-elementor-page`; sólo lectura la niega). Decisiones: botones sin enlace (el validador rechaza
+  `#` y S4 prohíbe los del origen); `e-image` sin adjunto (Elementor muestra su marcador); nodo rechazado → se omite su
+  estilo o el nodo con aviso; tope de 200 elementos del validador; `columns` no se traduce. Assess: riesgo medio, review
+  no debida. RED débil (clases inexistentes). Elementor probado con dobles; el real va en T6.

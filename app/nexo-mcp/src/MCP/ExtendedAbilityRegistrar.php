@@ -22,6 +22,8 @@ use NexoDev\NexoMCP\Builders\DiviDesignStore;
 use NexoDev\NexoMCP\Builders\DiviPresetOperations;
 use NexoDev\NexoMCP\Builders\DiviThemeBuilderSchema;
 use NexoDev\NexoMCP\Builders\ElementorTreeValidator;
+use NexoDev\NexoMCP\DesignClone\CloneSiteDesign;
+use NexoDev\NexoMCP\DesignClone\MapperRegistry;
 use NexoDev\NexoMCP\DesignClone\SiteDesignReader;
 use NexoDev\NexoMCP\Fields\FieldGateway;
 use NexoDev\NexoMCP\Support\Settings;
@@ -70,6 +72,7 @@ final class ExtendedAbilityRegistrar {
 		'nexo-mcp/get-page-structure',
 		'nexo-mcp/get-design-system',
 		'nexo-mcp/analyze-site-design',
+		'nexo-mcp/clone-site-design',
 		'nexo-mcp/undo-design-system-change',
 		'nexo-mcp/create-global-class',
 		'nexo-mcp/update-global-class',
@@ -170,6 +173,13 @@ final class ExtendedAbilityRegistrar {
 	private ?SiteDesignReader $design_reader;
 
 	/**
+	 * Clonador de diseño de sitios (clone-site-design).
+	 *
+	 * @var CloneSiteDesign|null
+	 */
+	private ?CloneSiteDesign $site_cloner;
+
+	/**
 	 * SEO.
 	 *
 	 * @var SeoGateway
@@ -225,6 +235,7 @@ final class ExtendedAbilityRegistrar {
 	 * @param BuilderGateway|null   $builders    Constructores visuales.
 	 * @param FieldGateway|null     $fields      Campos personalizados.
 	 * @param SiteDesignReader|null $design_reader Lector de diseño de sitios.
+	 * @param CloneSiteDesign|null  $site_cloner   Clonador de diseño de sitios.
 	 */
 	public function __construct(
 		Settings $settings,
@@ -237,7 +248,8 @@ final class ExtendedAbilityRegistrar {
 		ProductGateway $products,
 		?BuilderGateway $builders = null,
 		?FieldGateway $fields = null,
-		?SiteDesignReader $design_reader = null
+		?SiteDesignReader $design_reader = null,
+		?CloneSiteDesign $site_cloner = null
 	) {
 		$this->settings      = $settings;
 		$this->policy        = $policy;
@@ -250,6 +262,7 @@ final class ExtendedAbilityRegistrar {
 		$this->builders      = $builders ?? new BuilderGateway( null, null, $settings );
 		$this->fields        = $fields ?? new FieldGateway();
 		$this->design_reader = $design_reader;
+		$this->site_cloner   = $site_cloner;
 		$this->explainer     = new DenialExplainer( $settings );
 	}
 
@@ -357,6 +370,42 @@ final class ExtendedAbilityRegistrar {
 			),
 			fn( array $input ) => $this->design_reader()->read( is_string( $input['url'] ?? null ) ? $input['url'] : '' ),
 			fn() => $this->module_read( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
+		);
+		$this->ability(
+			'clone-site-design',
+			'Clonar el diseño de una web en una página nueva (borrador)',
+			'Clona el DISEÑO de una web pública (estructura y estilos, no el contenido) en una página NUEVA en borrador, con el constructor activo del sitio: Elementor 4 (elementos atómicos), Divi 5 o Gutenberg. Pasa exactamente una de: url (se lee como en nexo-mcp-analyze-site-design, con la misma protección contra destinos privados) o design (un diseño neutro, el que devuelve analyze-site-design, que se valida igual). El constructor se elige con el orden Elementor 4, Divi 5, Gutenberg entre los activos; con builder (elementor4, divi5 o gutenberg) se elige uno. Sin ninguno soportado (p. ej. Elementor sólo v3, Divi 4, WPBakery, Flatsome) responde nexo_mcp_clone_builder_unsupported nombrando lo detectado y no escribe nada. SOLO DISEÑO: textos de relleno e imágenes de ejemplo sin origen, ningún enlace ni contenido del sitio de origen. Nunca modifica páginas existentes ni publica: crea una página nueva en borrador (title opcional; por omisión un título de ejemplo). NO cambia ningún ajuste global: devuelve global_styles_proposal {builder, colors, fonts, apply, note}, donde apply son las llamadas listas (p. ej. nexo-mcp-update-kit-globals en Elementor) que sólo se ejecutan si la persona lo confirma. Devuelve {post_id, edit_url, builder, status: draft, warnings: [{source, message}], global_styles_proposal, stats}; un nodo que el constructor rechaza se omite y queda en warnings. Errores: nexo_mcp_clone_input_invalid (ni url ni design, o las dos), nexo_mcp_clone_design_invalid («ruta: motivo»), nexo_mcp_clone_builder_unsupported, nexo_mcp_clone_empty_design, los de lectura de analyze-site-design y los de la herramienta del constructor (p. ej. nexo_mcp_elementor_v4_required).',
+			'write',
+			array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'url'     => array(
+						'type'        => 'string',
+						'minLength'   => 1,
+						'maxLength'   => 2048,
+						'description' => 'URL absoluta http o https de la página pública a clonar. Excluyente con design.',
+					),
+					'design'  => array(
+						'type'                 => 'object',
+						'description'          => 'Diseño neutro (versión 1) como lo devuelve nexo-mcp-analyze-site-design. Excluyente con url.',
+						'additionalProperties' => true,
+					),
+					'title'   => array(
+						'type'      => 'string',
+						'minLength' => 1,
+						'maxLength' => 200,
+					),
+					'builder' => array(
+						'type'        => 'string',
+						'enum'        => array_keys( MapperRegistry::MAPPERS ),
+						'description' => 'Constructor a usar; por omisión el primero disponible entre elementor4, divi5 y gutenberg.',
+					),
+				),
+				'additionalProperties' => false,
+			),
+			fn( array $input ) => $this->site_cloner()->run( $input ),
+			// Como create-elementor-page y create-divi-page: contenido nuevo, sin post al que atar la capacidad. Nunca publica.
+			fn() => $this->module_write( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
 		);
 		$this->ability(
 			'undo-design-system-change',
@@ -3287,6 +3336,17 @@ final class ExtendedAbilityRegistrar {
 		}
 
 		return $this->design_reader;
+	}
+
+	/**
+	 * Clonador de diseño de sitios; se crea al usarse.
+	 */
+	private function site_cloner(): CloneSiteDesign {
+		if ( null === $this->site_cloner ) {
+			$this->site_cloner = new CloneSiteDesign( fn(): SiteDesignReader => $this->design_reader() );
+		}
+
+		return $this->site_cloner;
 	}
 
 	/**

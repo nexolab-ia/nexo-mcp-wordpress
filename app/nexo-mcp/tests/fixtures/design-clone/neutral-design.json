@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "source": { "url": "example.com/landing", "title_placeholder": "Página de ejemplo" },
+  "tokens": {
+    "colors": [ { "role": "primary", "value": "#1a73e8" }, { "role": "text", "value": "#222222" } ],
+    "fonts": [ { "role": "heading", "family": "Poppins", "weight": 700 }, { "role": "body", "family": "Inter" } ]
+  },
+  "sections": [
+    {
+      "role": "hero",
+      "layout": { "direction": "column", "columns": 1, "gap": 16, "align": "center",
+                  "padding": { "top": 80, "right": 24, "bottom": 80, "left": 24 },
+                  "background": { "color": "#1a73e8" } },
+      "children": [
+        { "type": "heading", "level": 1, "text": "Lorem ipsum dolor", "style": { "color": "#ffffff", "font_size": 48, "font_weight": 700, "text_align": "center" } },
+        { "type": "text", "text": "Lorem ipsum dolor sit amet." },
+        { "type": "button", "text": "Lorem ipsum", "style": { "background": "#ff6b35", "radius": 6, "color": "#ffffff" } },
+        { "type": "image", "alt": "Imagen de ejemplo", "placeholder": true, "width": 320, "height": 200 },
+        { "type": "container", "layout": { "direction": "row", "columns": 3, "gap": 24 },
+          "children": [ { "type": "divider" }, { "type": "heading", "level": 3, "text": "Lorem" } ] },
+        { "type": "spacer", "height": 24 }
+      ]
+    },
+    {
+      "role": "footer",
+      "layout": { "direction": "row", "columns": 1 },
+      "children": [ { "type": "text", "text": "Lorem ipsum" } ]
+    }
+  ]
+}
