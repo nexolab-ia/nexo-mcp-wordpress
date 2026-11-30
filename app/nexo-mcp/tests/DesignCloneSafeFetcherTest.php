@@ -27,8 +27,31 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 		);
 	}
 
+	/** @var list<array{0: int, 1: mixed}> Opciones de curl que el lector instaló, en orden. */
+	private array $curl_options = array();
+
 	private function fetcher(): SafeFetcher {
-		return new SafeFetcher( fn( string $host ): array => $this->dns[ $host ] ?? array() );
+		return new SafeFetcher(
+			fn( string $host ): array => $this->dns[ $host ] ?? array(),
+			function ( $handle, int $option, $value ): bool {
+				$this->curl_options[] = array( $option, $value );
+				return true;
+			}
+		);
+	}
+
+	/**
+	 * Entradas CURLOPT_RESOLVE instaladas, una por petición.
+	 *
+	 * @return list<list<string>>
+	 */
+	private function pins(): array {
+		$out = array();
+		foreach ( $this->curl_options as $opt ) {
+			$this->assertSame( \defined( 'CURLOPT_RESOLVE' ) ? CURLOPT_RESOLVE : 10203, $opt[0] );
+			$out[] = $opt[1];
+		}
+		return $out;
 	}
 
 	/**
@@ -254,5 +277,164 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 			$result
 		);
 		$this->assertSame( array( 'https://example.com/pagina' ), $this->requested() );
+	}
+
+	// ---------------------------------------------------------------- Fijado de la conexión (DNS rebinding)
+
+	public function test_connection_is_pinned_to_the_validated_ip_on_every_hop(): void {
+		$this->dns['example.com']     = array( '93.184.216.34', '8.8.4.4' );
+		\WP_Test_State::$http_handler = function ( string $url ): array {
+			if ( 'https://example.com/' === $url ) {
+				return $this->ok( array( 'headers' => array( 'location' => 'http://cdn.example.org:8080/p' ), 'response' => array( 'code' => 302 ) ) );
+			}
+			return $this->ok();
+		};
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertIsArray( $result );
+		$this->assertSame(
+			array( array( 'example.com:443:93.184.216.34' ), array( 'cdn.example.org:8080:8.8.8.8' ) ),
+			$this->pins()
+		);
+	}
+
+	public function test_ipv6_pin_uses_brackets_and_http_default_port(): void {
+		$this->dns['v6.example.com']  = array( '2606:4700::1111' );
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$this->fetcher()->fetch( 'http://v6.example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertSame( array( array( 'v6.example.com:80:[2606:4700::1111]' ) ), $this->pins() );
+	}
+
+	public function test_pin_hooks_exist_only_during_the_request_and_are_removed_after_success(): void {
+		$during                       = array();
+		\WP_Test_State::$http_handler = function () use ( &$during ): array {
+			$during = array(
+				'action' => count( \WP_Test_State::$actions['http_api_curl'] ?? array() ),
+				'filter' => count( array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) ),
+			);
+			return $this->ok();
+		};
+
+		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertSame( array( 'action' => 1, 'filter' => 1 ), $during );
+		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
+		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
+	}
+
+	public function test_pin_hooks_are_removed_after_a_transport_error_and_after_an_http_error(): void {
+		\WP_Test_State::$http_handler = fn(): \WP_Error => new \WP_Error( 'http_request_failed', 'timeout' );
+		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
+		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
+
+		\WP_Test_State::$http_handler = function (): never {
+			throw new \RuntimeException( 'boom' );
+		};
+		try {
+			$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+			$this->fail( 'Debía propagar la excepción.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'boom', $e->getMessage() );
+		}
+		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
+		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
+	}
+
+	public function test_fetch_is_refused_when_curl_is_not_available(): void {
+		\WP_Test_State::$http_transports = array( 'streams' );
+		\WP_Test_State::$http_handler    = fn(): array => $this->ok();
+
+		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_fetch_failed' );
+		$this->assertSame( array(), $this->pins() );
+	}
+
+	public function test_fetch_is_refused_when_another_transport_is_used_anyway(): void {
+		\WP_Test_State::$http_force_streams = true;
+		\WP_Test_State::$http_handler       = fn(): array => $this->ok();
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assert_error( $result, 'nexo_mcp_clone_not_pinned' );
+		$this->assertSame( array(), $this->pins() );
+	}
+
+	public function test_ip_literal_hosts_need_no_pin(): void {
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$result = $this->fetcher()->fetch( 'https://8.8.8.8/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array(), $this->pins() );
+	}
+
+	// ------------------------------------------------------------------------------ Endurecimiento
+
+	public function test_percent_in_host_is_rejected(): void {
+		foreach ( array( 'http://exa%6dple.com/', 'http://127.0.0.%31/', 'http://[fe80::1%25eth0]/' ) as $url ) {
+			$this->assert_error( $this->fetcher()->fetch( $url, 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_invalid' );
+		}
+		$this->assertSame( array(), $this->requested() );
+	}
+
+	public function test_transition_and_special_ipv6_ranges_are_rejected(): void {
+		foreach ( array( '2002:7f00:1::1', '2002:808:808::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '64:ff9b:1::1', 'fec0::1', '::ffff:0:7f00:1', '64:ff9b::a00:1' ) as $ip ) {
+			$this->assert_error( $this->fetcher()->fetch( "http://[{$ip}]/", 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_private' );
+		}
+		$this->assert_error( $this->fetcher()->fetch( 'http://192.88.99.1/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_private' );
+		$this->assertSame( array(), $this->requested() );
+	}
+
+	public function test_public_mapped_ipv6_is_still_accepted(): void {
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$this->assertIsArray( $this->fetcher()->fetch( 'http://[::ffff:8.8.8.8]/', 1000, SafeFetcher::KIND_HTML ) );
+	}
+
+	// ------------------------------------------------------------------- Regresiones del verificador
+
+	public function test_every_redirect_location_is_revalidated_before_it_is_requested(): void {
+		$locations = array(
+			'//127.0.0.1/x'                 => 'nexo_mcp_clone_url_private',
+			'HTTP://169.254.169.254/'       => 'nexo_mcp_clone_url_private',
+			'http://0x7f.1/'                => 'nexo_mcp_clone_url_invalid',
+			'http://evil.com\\@127.0.0.1/'  => 'nexo_mcp_clone_url_invalid',
+			'http:/127.0.0.1/'              => 'nexo_mcp_clone_url_invalid',
+			'http://unknown.invalid/'       => 'nexo_mcp_clone_url_private',
+		);
+
+		foreach ( $locations as $location => $code ) {
+			\WP_Test_State::$http_requests = array();
+			\WP_Test_State::$http_handler  = fn(): array => $this->ok( array( 'headers' => array( 'location' => $location ), 'response' => array( 'code' => 302 ) ) );
+
+			$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), $code );
+			$this->assertSame( array( 'https://example.com/' ), $this->requested(), $location );
+		}
+	}
+
+	public function test_numeric_and_encoded_hosts_are_rejected_without_requests(): void {
+		$hosts = array( '017700000001', '127.1', '2130706433', '0177.0.0.1', '0', '127.0.0.%31', '[::127.0.0.1]', '[64:ff9b::7f00:1]', '127.0.0.1.', '[fe80::1%25eth0]' );
+
+		foreach ( $hosts as $host ) {
+			$result = $this->fetcher()->fetch( "http://{$host}/", 1000, SafeFetcher::KIND_HTML );
+			$this->assertInstanceOf( \WP_Error::class, $result, $host );
+			$this->assertContains( $result->get_error_code(), array( 'nexo_mcp_clone_url_invalid', 'nexo_mcp_clone_url_private' ), $host );
+		}
+		$this->assertSame( array(), $this->requested() );
+	}
+
+	public function test_redirect_loop_stops_after_four_requests(): void {
+		\WP_Test_State::$http_handler = fn( string $url ): array => $this->ok(
+			array(
+				'headers'  => array( 'location' => 'https://example.com/' === $url ? 'https://cdn.example.org/' : 'https://example.com/' ),
+				'response' => array( 'code' => 302 ),
+			)
+		);
+
+		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_too_many_redirects' );
+		$this->assertCount( 4, $this->requested() );
 	}
 }

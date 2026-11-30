@@ -152,7 +152,15 @@ final class WP_Test_State {
 	/** @var list<array{url: string, args: array<string, mixed>}> Peticiones HTTP salientes de `wp_safe_remote_get()`. */
 	public static array $http_requests = array();
 
+	/** @var list<string> Transportes HTTP que "existen" en el WordPress simulado. */
+	public static array $http_transports = array( 'curl', 'streams' );
+
+	/** Si es true, el transporte elegido ignora el filtro `http_api_transports` (un plugin que lo pisa) y usa streams. */
+	public static bool $http_force_streams = false;
+
 	public static function reset(): void {
+		self::$http_transports   = array( 'curl', 'streams' );
+		self::$http_force_streams = false;
 		self::$http_handler     = null;
 		self::$http_requests    = array();
 		self::$cache_posts      = false;
@@ -565,6 +573,26 @@ function rest_sanitize_boolean( $value ) {
 if ( ! function_exists( 'wp_safe_remote_get' ) ) {
 	function wp_safe_remote_get( $url, $args = array() ) {
 		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
+
+		// Elección de transporte como `WP_Http::_get_first_available_transport()`: filtro `http_api_transports`
+		// y, si el elegido es curl, la acción `http_api_curl` con el manejador antes de ejecutar.
+		$transports = array( 'curl', 'streams' );
+		foreach ( WP_Test_State::$hooks as $registered ) {
+			if ( 'http_api_transports' === $registered[0] ) {
+				$transports = (array) call_user_func( $registered[1], $transports, $args, (string) $url );
+			}
+		}
+		$transports = array_values( array_intersect( $transports, WP_Test_State::$http_transports ) );
+		$chosen     = WP_Test_State::$http_force_streams ? 'streams' : ( $transports[0] ?? null );
+		if ( null === $chosen ) {
+			return new WP_Error( 'http_failure', 'No hay transporte HTTP disponible.' );
+		}
+		if ( 'curl' === $chosen ) {
+			$handle = new stdClass();
+			foreach ( WP_Test_State::$actions['http_api_curl'] ?? array() as $callback ) {
+				call_user_func( $callback, $handle, (array) $args, (string) $url );
+			}
+		}
 		if ( null === WP_Test_State::$http_handler ) {
 			return new WP_Error( 'http_request_failed', 'Sin red en las pruebas.' );
 		}
@@ -603,6 +631,26 @@ function wp_schedule_event( $timestamp, $recurrence, $hook, $args = array() ): b
 function wp_unschedule_event( $timestamp, $hook, $args = array() ): bool {
 	unset( WP_Test_State::$cron[ $hook ] );
 	return true;
+}
+function remove_action( $hook, $callback, $priority = 10 ): bool {
+	$list = WP_Test_State::$actions[ (string) $hook ] ?? array();
+	$key  = array_search( $callback, $list, true );
+	if ( false === $key ) {
+		return false;
+	}
+	unset( WP_Test_State::$actions[ (string) $hook ][ $key ] );
+	WP_Test_State::$actions[ (string) $hook ] = array_values( WP_Test_State::$actions[ (string) $hook ] );
+	return true;
+}
+function remove_filter( $hook, $callback, $priority = 10 ): bool {
+	foreach ( WP_Test_State::$hooks as $i => $registered ) {
+		if ( $registered[0] === $hook && $registered[1] === $callback ) {
+			unset( WP_Test_State::$hooks[ $i ] );
+			WP_Test_State::$hooks = array_values( WP_Test_State::$hooks );
+			return true;
+		}
+	}
+	return false;
 }
 function add_filter( $hook, $callback, $priority = 10, $accepted_args = 1 ): bool {
 	WP_Test_State::$hooks[] = array( $hook, $callback, $priority, $accepted_args );

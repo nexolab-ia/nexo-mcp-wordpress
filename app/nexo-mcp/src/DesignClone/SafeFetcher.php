@@ -21,17 +21,23 @@ use WP_Error;
  * entero —esquema y DNS— antes de pedirlo. Tiene tope de tiempo, de tamaño y de
  * tipo de contenido; un estado distinto de 2xx es un error.
  *
- * Riesgo residual (DNS rebinding, TOCTOU): la resolución se comprueba antes de la
- * petición y WordPress vuelve a resolver el nombre al conectar, de modo que un DNS
- * hostil podría responder distinto la segunda vez. La segunda capa es
- * `reject_unsafe_urls` de `wp_safe_remote_get()`, que repite la comprobación de
- * IP privada; no elimina la ventana por completo.
+ * DNS rebinding (TOCTOU): comprobar la resolución y dejar que curl resuelva otra
+ * vez al conectar dejaría una ventana, y `wp_http_validate_url()` no bloquea
+ * 169.254/16, 100.64/10 ni IPv6. Por eso cada petición queda fijada a la IP ya
+ * validada: una acción `http_api_curl` de un solo uso instala `CURLOPT_RESOLVE`
+ * (`host:puerto:ip`) y se retira al terminar la petición, con éxito o error, y un
+ * filtro `http_api_transports` fuerza curl. Si la petición no pasó por curl (otro
+ * transporte, o un plugin que cortocircuita la petición) se rechaza con
+ * `nexo_mcp_clone_not_pinned` en lugar de leer sin fijar. `reject_unsafe_urls`
+ * sigue activo como segunda capa. Residual: el fijado depende de que WordPress
+ * invoque `http_api_curl`; un proxy HTTP configurado en WordPress resuelve el
+ * destino por su cuenta y no queda fijado.
  *
  * Devuelve `array{final_url: string, body: string, content_type: string}` o un
  * `WP_Error` con código estable: `nexo_mcp_clone_url_invalid`,
  * `nexo_mcp_clone_url_private`, `nexo_mcp_clone_too_many_redirects`,
  * `nexo_mcp_clone_http_error`, `nexo_mcp_clone_content_type`,
- * `nexo_mcp_clone_too_large`, `nexo_mcp_clone_fetch_failed`.
+ * `nexo_mcp_clone_too_large`, `nexo_mcp_clone_not_pinned`, `nexo_mcp_clone_fetch_failed`.
  */
 final class SafeFetcher {
 
@@ -64,6 +70,7 @@ final class SafeFetcher {
 		'172.16.0.0/12',
 		'192.0.0.0/24',
 		'192.0.2.0/24',
+		'192.88.99.0/24',
 		'192.168.0.0/16',
 		'198.18.0.0/15',
 		'198.51.100.0/24',
@@ -79,7 +86,12 @@ final class SafeFetcher {
 		'::/128',
 		'::1/128',
 		'100::/64',
+		'2001::/32',
 		'2001:db8::/32',
+		'2002::/16',
+		'64:ff9b:1::/48',
+		'::ffff:0:0:0/96',
+		'fec0::/10',
 		'fc00::/7',
 		'fe80::/10',
 		'ff00::/8',
@@ -93,12 +105,21 @@ final class SafeFetcher {
 	private $resolver;
 
 	/**
+	 * Instala una opción en el manejador de curl.
+	 *
+	 * @var callable(mixed, int, mixed): bool
+	 */
+	private $curl_setopt;
+
+	/**
 	 * Crea el lector.
 	 *
-	 * @param (callable(string): array<int, string>)|null $resolver Resuelve un host a sus IP (v4 y v6); por omisión, el DNS del sistema.
+	 * @param (callable(string): array<int, string>)|null $resolver    Resuelve un host a sus IP (v4 y v6); por omisión, el DNS del sistema.
+	 * @param (callable(mixed, int, mixed): bool)|null    $curl_setopt Instala una opción en el manejador de curl; por omisión, `curl_setopt()`.
 	 */
-	public function __construct( ?callable $resolver = null ) {
-		$this->resolver = $resolver ?? array( self::class, 'resolve_host' );
+	public function __construct( ?callable $resolver = null, ?callable $curl_setopt = null ) {
+		$this->resolver    = $resolver ?? array( self::class, 'resolve_host' );
+		$this->curl_setopt = $curl_setopt ?? static fn( $handle, int $option, $value ): bool => curl_setopt( $handle, $option, $value ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- fija la conexión a la IP validada.
 	}
 
 	/**
@@ -125,16 +146,11 @@ final class SafeFetcher {
 				return $checked;
 			}
 
-			$response = wp_safe_remote_get(
-				$current,
-				array(
-					'timeout'             => self::TIMEOUT,
-					'redirection'         => 0,
-					'reject_unsafe_urls'  => true,
-					'limit_response_size' => $max_bytes,
-					'headers'             => array( 'Accept' => implode( ', ', $allowed ) ),
-				)
-			);
+			$response = $this->request( $current, $checked, $max_bytes, $allowed );
+
+			if ( is_wp_error( $response ) && 'nexo_mcp_clone_not_pinned' === $response->get_error_code() ) {
+				return $response;
+			}
 
 			if ( is_wp_error( $response ) ) {
 				return new WP_Error( 'nexo_mcp_clone_fetch_failed', __( 'No se pudo leer la URL: el sitio no respondió o la conexión falló.', 'nexo-mcp' ) );
@@ -200,15 +216,68 @@ final class SafeFetcher {
 	}
 
 	/**
+	 * Hace la petición con la conexión fijada a la IP validada.
+	 *
+	 * @param string                                          $url       URL ya validada.
+	 * @param array{host: string, port: int, ip: string|null} $target    Destino validado.
+	 * @param int                                             $max_bytes Tope del cuerpo.
+	 * @param array<int, string>                              $allowed   Tipos de contenido aceptados.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	private function request( string $url, array $target, int $max_bytes, array $allowed ) {
+		$args   = array(
+			'timeout'             => self::TIMEOUT,
+			'redirection'         => 0,
+			'reject_unsafe_urls'  => true,
+			'limit_response_size' => $max_bytes,
+			'headers'             => array( 'Accept' => implode( ', ', $allowed ) ),
+		);
+		$pinned = false;
+		$ip     = $target['ip'];
+
+		// Una IP literal no se resuelve: no hay nada que fijar.
+		if ( null === $ip ) {
+			return wp_safe_remote_get( $url, $args );
+		}
+
+		$entry     = $target['host'] . ':' . $target['port'] . ':' . ( str_contains( $ip, ':' ) ? '[' . $ip . ']' : $ip );
+		$on_curl   = function ( $handle, $parsed_args = null, $request_url = null ) use ( $entry, $url, &$pinned ): void {
+			if ( is_string( $request_url ) && $request_url !== $url ) {
+				return;
+			}
+
+			$option = defined( 'CURLOPT_RESOLVE' ) ? (int) CURLOPT_RESOLVE : 10203;
+			$pinned = true === ( $this->curl_setopt )( $handle, $option, array( $entry ) );
+		};
+		$transport = static fn(): array => array( 'curl' );
+
+		add_action( 'http_api_curl', $on_curl, 10, 3 );
+		add_filter( 'http_api_transports', $transport, PHP_INT_MAX, 1 );
+
+		try {
+			$response = wp_safe_remote_get( $url, $args );
+		} finally {
+			remove_action( 'http_api_curl', $on_curl, 10 );
+			remove_filter( 'http_api_transports', $transport, PHP_INT_MAX );
+		}
+
+		if ( ! $pinned && ! is_wp_error( $response ) ) {
+			return new WP_Error( 'nexo_mcp_clone_not_pinned', __( 'No se pudo fijar la conexión a la dirección verificada (se requiere curl); se rechaza la lectura por seguridad.', 'nexo-mcp' ) );
+		}
+
+		return $response;
+	}
+
+	/**
 	 * Valida esquema, host, credenciales y DNS de una URL.
 	 *
 	 * @param string $url URL a validar.
-	 * @return true|WP_Error
+	 * @return array{host: string, port: int, ip: string|null}|WP_Error Destino validado: `ip` es la dirección a la que se fija la conexión (null si el host ya es una IP).
 	 */
 	private function validate( string $url ) {
 		$invalid = new WP_Error( 'nexo_mcp_clone_url_invalid', __( 'La URL no es válida: debe ser absoluta, http o https, con dominio y sin usuario ni contraseña.', 'nexo-mcp' ) );
 
-		if ( 1 === preg_match( '/[\x00-\x20\x7f]/', $url ) ) {
+		if ( 1 === preg_match( '/[\x00-\x20\x7f\\\\]/', $url ) ) {
 			return $invalid;
 		}
 
@@ -222,17 +291,24 @@ final class SafeFetcher {
 			return $invalid;
 		}
 
-		$host = strtolower( trim( (string) ( $parts['host'] ?? '' ), '[]' ) );
-		$host = rtrim( $host, '.' );
+		$url_host = strtolower( (string) ( $parts['host'] ?? '' ) );
+		$host     = rtrim( trim( $url_host, '[]' ), '.' );
 
-		if ( '' === $host ) {
+		// `%` en el host sirve para codificar (127.0.0.%31) o para zonas IPv6 (fe80::1%25eth0).
+		if ( '' === $host || str_contains( $url_host, '%' ) ) {
 			return $invalid;
 		}
+
+		$port = isset( $parts['port'] ) ? (int) $parts['port'] : ( 'https' === strtolower( (string) $parts['scheme'] ) ? 443 : 80 );
 
 		$private = new WP_Error( 'nexo_mcp_clone_url_private', __( 'La URL apunta a una dirección privada, reservada o que no se puede resolver; sólo se leen sitios públicos.', 'nexo-mcp' ) );
 
 		if ( false !== filter_var( $host, FILTER_VALIDATE_IP ) ) {
-			return self::is_public_ip( $host ) ? true : $private;
+			return self::is_public_ip( $host ) ? array(
+				'host' => $host,
+				'port' => $port,
+				'ip'   => null,
+			) : $private;
 		}
 
 		// Formas numéricas raras de IPv4 (entera, hexadecimal, octal) que el sistema resuelve a una IP.
@@ -252,7 +328,11 @@ final class SafeFetcher {
 			}
 		}
 
-		return true;
+		return array(
+			'host' => $url_host,
+			'port' => $port,
+			'ip'   => (string) reset( $ips ),
+		);
 	}
 
 	/**
