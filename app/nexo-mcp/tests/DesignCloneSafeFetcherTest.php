@@ -565,4 +565,28 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 		$this->assertSame( array(), $this->requested() );
 		$this->assertContains( '127.0.0.1', SafeFetcher::resolve_host( 'localhost' ) );
 	}
+	public function test_a_per_call_time_cap_shorter_than_the_default_is_honoured(): void {
+		$now         = 0.0;
+		$this->clock = static function () use ( &$now ): float {
+			return $now;
+		};
+		\WP_Test_State::$http_handler = function () use ( &$now ) {
+			$now += 5.0;
+			return array(
+				'headers'  => array( 'location' => 'https://example.com/next' ),
+				'body'     => '',
+				'response' => array( 'code' => 302, 'message' => 'Found' ),
+			);
+		};
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML, 7.0 );
+
+		$this->assert_error( $result, 'nexo_mcp_clone_timeout' );
+		$this->assertCount( 2, $this->requested(), 'el segundo salto sale con tiempo y el tercero ya no' );
+	}
+
+	public function test_a_zero_time_cap_requests_nothing(): void {
+		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML, 0.0 ), 'nexo_mcp_clone_timeout' );
+		$this->assertSame( array(), $this->requested() );
+	}
 }

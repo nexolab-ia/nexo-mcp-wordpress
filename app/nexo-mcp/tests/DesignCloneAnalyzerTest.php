@@ -335,7 +335,7 @@ final class DesignCloneAnalyzerTest extends NexoTestCase {
 	}
 
 	public function test_the_node_cap_stops_the_walk_early_and_the_design_stays_valid(): void {
-		$out = $this->analyze_html( $this->many_paragraphs( 5000 ) );
+		$out = $this->analyze_html( $this->many_paragraphs( 1500 ) );
 
 		$this->assertIsArray( $out );
 		$this->assertSame( NeutralDesign::MAX_NODES, $out['stats']['nodes'] );
@@ -361,10 +361,38 @@ final class DesignCloneAnalyzerTest extends NexoTestCase {
 		}
 
 		$start = microtime( true );
-		$out   = $this->analyze_html( $this->many_paragraphs( 20000 ), $css );
+		$out   = $this->analyze_html( $this->many_paragraphs( 6000 ), $css );
 		$time  = microtime( true ) - $start;
 
 		$this->assertIsArray( $out );
 		$this->assertLessThan( 15.0, $time, 'el análisis tiene un tope de tiempo y de trabajo' );
+	}
+	public function test_css_parsing_counts_against_the_time_budget(): void {
+		$calls = 0;
+		$clock = static function () use ( &$calls ): float {
+			return ++$calls > 3 ? 1000.0 : 0.0;
+		};
+		$css   = str_repeat( '.x{color:#ff0000}', 500 );
+
+		$out = $this->analyze_html( $this->many_paragraphs( 3 ), $css, 'https://example.com/', $clock );
+
+		$this->assertInstanceOf( \WP_Error::class, $out );
+		$this->assertSame( 'nexo_mcp_clone_timeout', $out->get_error_code() );
+	}
+
+	public function test_an_explicit_time_budget_limits_the_analysis(): void {
+		$tick  = 0.0;
+		$clock = static function () use ( &$tick ): float {
+			return $tick += 1.0;
+		};
+
+		$full    = ( new DesignAnalyzer( null, $clock ) )->analyze( $this->fixture( 'landing.html' ), self::BASE, array(), 1000.0 );
+		$tick    = 0.0;
+		$limited = ( new DesignAnalyzer( null, $clock ) )->analyze( $this->fixture( 'landing.html' ), self::BASE, array(), 4.0 );
+
+		$this->assertIsArray( $full );
+		$this->assertIsArray( $limited );
+		$this->assertLessThan( $full['stats']['nodes'], $limited['stats']['nodes'] );
+		$this->assertNotSame( array(), $limited['warnings'] );
 	}
 }

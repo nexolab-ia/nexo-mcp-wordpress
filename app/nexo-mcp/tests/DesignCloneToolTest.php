@@ -193,4 +193,84 @@ final class DesignCloneToolTest extends NexoTestCase {
 		$this->assertInstanceOf( \WP_Error::class, $err );
 		$this->assertSame( 'nexo_mcp_clone_url_invalid', $err->get_error_code() );
 	}
+	/**
+	 * @param array<string, int|float> $advance Segundos que avanza el reloj por cada URL pedida.
+	 */
+	private function timed_reader( float &$now, array $advance, ?float &$analysis_tick = null ): SiteDesignReader {
+		$dns = array( 'example.com' => array( '93.184.216.34' ), 'cdn.example.org' => array( '8.8.8.8' ) );
+
+		\WP_Test_State::$http_handler = function ( string $url ) use ( &$now, $advance ) {
+			$now += (float) ( $advance[ $url ] ?? 0 );
+			return $this->routes[ $url ] ?? new \WP_Error( 'http_request_failed', 'sin ruta' );
+		};
+
+		$clock = static function () use ( &$now ): float {
+			return $now;
+		};
+
+		return new SiteDesignReader(
+			new SafeFetcher( fn( string $host ): array => $dns[ $host ] ?? array(), static fn(): bool => true, static fn(): bool => true, $clock ),
+			null,
+			$clock
+		);
+	}
+
+	public function test_stylesheets_are_skipped_with_a_warning_when_the_overall_budget_runs_low(): void {
+		$now    = 0.0;
+		$reader = $this->timed_reader(
+			$now,
+			array(
+				'https://example.com/landing'             => 12,
+				'https://example.com/assets/site.css?v=3' => 9,
+			)
+		);
+
+		$out = $reader->read( 'https://example.com/landing' );
+
+		$this->assertIsArray( $out );
+		$this->assertSame(
+			array( 'https://example.com/landing', 'https://example.com/assets/site.css?v=3' ),
+			$this->requested(),
+			'la segunda hoja ya no se pide'
+		);
+		$this->assertSame( 1, $out['stats']['stylesheets_read'] );
+		$this->assertSame( 1, $out['stats']['stylesheets_failed'] );
+		$this->assertCount( 1, $out['warnings'] );
+		$this->assertSame( 'stylesheet', $out['warnings'][0]['source'] );
+		$this->assertStringContainsString( 'cdn.example.org/fonts.css', $out['warnings'][0]['message'] );
+	}
+
+	public function test_a_slow_page_leaves_every_stylesheet_skipped_but_still_analyzes(): void {
+		$now    = 0.0;
+		$reader = $this->timed_reader( $now, array( 'https://example.com/landing' => 21 ) );
+
+		$out = $reader->read( 'https://example.com/landing' );
+
+		$this->assertIsArray( $out );
+		$this->assertSame( array( 'https://example.com/landing' ), $this->requested() );
+		$this->assertSame( 0, $out['stats']['stylesheets_read'] );
+		$this->assertSame( 2, $out['stats']['stylesheets_failed'] );
+		$this->assertCount( 2, $out['warnings'] );
+		$this->assertNotSame( array(), $out['design']['sections'] );
+	}
+
+	public function test_the_page_fetch_gets_the_overall_budget_minus_the_analysis_reserve(): void {
+		$now = 0.0;
+		$reader = $this->timed_reader( $now, array() );
+		$this->routes['https://example.com/slow'] = $this->page( '<html><body><section><h1>Hola</h1></section></body></html>', 'text/html' );
+		$hops = 0;
+		\WP_Test_State::$http_handler = function ( string $url ) use ( &$now, &$hops ) {
+			$now += 12.0;
+			++$hops;
+			return $hops <= 2
+				? array( 'headers' => array( 'location' => 'https://example.com/slow' ), 'body' => '', 'response' => array( 'code' => 302, 'message' => 'Found' ) )
+				: $this->routes[ $url ];
+		};
+
+		$out = $reader->read( 'https://example.com/landing' );
+
+		$this->assertInstanceOf( \WP_Error::class, $out );
+		$this->assertSame( 'nexo_mcp_clone_timeout', $out->get_error_code() );
+		$this->assertCount( 2, $this->requested(), 'a los 24 s, pasado el tope de 20 s de la página, el tercer salto ya no sale' );
+	}
 }

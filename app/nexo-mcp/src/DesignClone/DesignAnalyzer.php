@@ -230,9 +230,10 @@ final class DesignAnalyzer {
 	 * @param string             $html     HTML.
 	 * @param string             $base_url URL de la página (sólo se conservan host y ruta).
 	 * @param array<int, string> $css      Hojas de estilos ya descargadas, en orden.
+	 * @param float|null         $time_budget Segundos disponibles (máximo `TIME_BUDGET`); incluye leer el CSS.
 	 * @return array{design: array<string, mixed>, warnings: list<array{source: string, message: string}>, stats: array<string, int>}|WP_Error
 	 */
-	public function analyze( string $html, string $base_url, array $css = array() ) {
+	public function analyze( string $html, string $base_url, array $css = array(), ?float $time_budget = null ) {
 		if ( ! ( $this->dom_check )() ) {
 			return new WP_Error( 'nexo_mcp_clone_dom_unavailable', __( 'Este servidor PHP no tiene la extensión DOM, necesaria para analizar el HTML. Activa la extensión dom de PHP.', 'nexo-mcp' ) );
 		}
@@ -246,7 +247,7 @@ final class DesignAnalyzer {
 		$this->css       = new CssReader();
 		$this->styles    = new \WeakMap();
 		$this->timed_out = false;
-		$this->deadline  = ( $this->clock )() + self::TIME_BUDGET;
+		$this->deadline  = ( $this->clock )() + ( null === $time_budget ? self::TIME_BUDGET : min( self::TIME_BUDGET, max( 0.0, $time_budget ) ) );
 		$this->nodes     = 0;
 		$this->elements  = 0;
 		$this->truncated = false;
@@ -260,19 +261,31 @@ final class DesignAnalyzer {
 			'heading_weight' => array(),
 		);
 
+		$expired = function (): bool {
+			if ( ( $this->clock )() > $this->deadline ) {
+				$this->timed_out = true;
+			}
+
+			return $this->timed_out;
+		};
+
 		foreach ( $css as $sheet ) {
-			$this->css->add( $sheet );
+			$this->css->add( $sheet, $expired );
 		}
 		foreach ( $dom->getElementsByTagName( 'style' ) as $style ) {
 			$media = strtolower( $style->getAttribute( 'media' ) );
 			if ( '' === $media || 'all' === $media || 'screen' === $media ) {
-				$this->css->add( (string) $style->textContent );
+				$this->css->add( (string) $style->textContent, $expired );
 			}
 		}
 
 		$body     = $dom->getElementsByTagName( 'body' )->item( 0 );
 		$root     = $body instanceof \DOMElement ? $body : $dom->documentElement;
 		$sections = $root instanceof \DOMElement ? $this->sections( $root ) : array();
+
+		if ( array() === $sections && $this->ran_out_of_time() ) {
+			return new WP_Error( 'nexo_mcp_clone_timeout', __( 'El análisis superó el tiempo máximo antes de armar ninguna sección.', 'nexo-mcp' ) );
+		}
 
 		if ( array() === $sections ) {
 			return new WP_Error( 'nexo_mcp_clone_no_content', __( 'La página no tiene contenido visible que analizar.', 'nexo-mcp' ) );

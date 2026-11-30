@@ -143,6 +143,13 @@ final class CssReader {
 	private bool $truncated = false;
 
 	/**
+	 * Si se cortó por el plazo.
+	 *
+	 * @var bool
+	 */
+	private bool $expired = false;
+
+	/**
 	 * Estilos ya resueltos por firma de elemento.
 	 *
 	 * @var array<string, array<string, mixed>>
@@ -166,9 +173,14 @@ final class CssReader {
 	/**
 	 * Lee una hoja de estilos y la suma a las anteriores (las posteriores ganan a igual especificidad).
 	 *
-	 * @param string $css CSS.
+	 * Una sola pasada: la posición del próximo `{` y del próximo `;` se guarda y sólo se vuelve a buscar cuando
+	 * quedó atrás (si ya no hay más, no se vuelve a buscar). Se detiene al llegar a `MAX_RULES` y, si se pasa
+	 * `$expired`, apenas ese plazo se agota (se consulta cada 64 bloques); en ambos casos `truncated()` queda en true.
+	 *
+	 * @param string                  $css     CSS.
+	 * @param (callable(): bool)|null $expired Devuelve true cuando se acabó el tiempo.
 	 */
-	public function add( string $css ): void {
+	public function add( string $css, ?callable $expired = null ): void {
 		$this->memo = array();
 
 		if ( strlen( $css ) > self::MAX_BYTES ) {
@@ -176,20 +188,40 @@ final class CssReader {
 			$this->truncated = true;
 		}
 
-		$css = (string) preg_replace( '#/\*.*?(\*/|$)#s', '', $css );
-		$len = strlen( $css );
-		$pos = 0;
+		$css  = (string) preg_replace( '#/\*.*?(\*/|$)#s', '', $css );
+		$len  = strlen( $css );
+		$pos  = 0;
+		$open = -1;
+		$semi = -1;
+		$step = 0;
 
 		while ( $pos < $len ) {
-			$open = strpos( $css, '{', $pos );
-			$semi = strpos( $css, ';', $pos );
+			if ( count( $this->rules ) >= self::MAX_RULES ) {
+				$this->truncated = true;
+				return;
+			}
+			if ( 0 === $step % 64 && null !== $expired && $expired() ) {
+				$this->truncated = true;
+				$this->expired   = true;
+				return;
+			}
+			++$step;
 
-			if ( false === $open ) {
+			if ( $open < $pos ) {
+				$found = strpos( $css, '{', $pos );
+				$open  = false === $found ? PHP_INT_MAX : $found;
+			}
+			if ( $semi < $pos ) {
+				$found = strpos( $css, ';', $pos );
+				$semi  = false === $found ? PHP_INT_MAX : $found;
+			}
+
+			if ( PHP_INT_MAX === $open ) {
 				break;
 			}
 
 			// Regla `@x ...;` sin bloque (@import, @charset): se salta.
-			if ( false !== $semi && $semi < $open ) {
+			if ( $semi < $open ) {
 				$pos = $semi + 1;
 				continue;
 			}
@@ -206,6 +238,13 @@ final class CssReader {
 
 			$this->add_rule( $prelude, $body );
 		}
+	}
+
+	/**
+	 * Si la lectura se cortó por el plazo.
+	 */
+	public function expired(): bool {
+		return $this->expired;
 	}
 
 	/**
