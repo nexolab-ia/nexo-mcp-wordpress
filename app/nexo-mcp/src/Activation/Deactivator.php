@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace NexoDev\NexoMCP\Activation;
 
 use NexoDev\NexoMCP\Admin\LicenseController;
+use NexoDev\NexoMCP\Maintenance\DataRetention;
 
 /**
  * Gestiona la desactivación sin eliminar datos.
@@ -27,6 +28,8 @@ final class Deactivator {
 		if ( false !== $timestamp ) {
 			wp_unschedule_event( (int) $timestamp, 'nexo_mcp_oauth_purge' );
 		}
+
+		DataRetention::unschedule();
 
 		// La licencia no se libera al desactivar: desactivar es a menudo un paso
 		// de una actualización o de una prueba, y soltar el cupo cada vez

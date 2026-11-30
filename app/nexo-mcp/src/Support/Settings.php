@@ -80,7 +80,10 @@ final class Settings {
 			// Alcances por conexión: un token OAuth sólo ejerce los scopes que se
 			// le concedieron. Los interruptores del panel siguen siendo el techo.
 			'enforce_connection_scopes'        => true,
+			// Días que se conserva la auditoría (7-3650); una tarea diaria borra lo más viejo.
 			'audit_retention_days'             => 90,
+			// Casilla de Sistema: al desinstalar también se borran las tablas nexo_mcp_*. Apagada por defecto.
+			'delete_data_on_uninstall'         => false,
 			// Dirección pública del conector cuando el sitio se publica detrás de
 			// un túnel o un proxy. Vacía significa que no hay ninguno: el conector
 			// sólo se reconoce por la dirección configurada del sitio.

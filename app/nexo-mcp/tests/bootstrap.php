@@ -80,6 +80,19 @@ final class WP_Test_State {
 
 	/** @var array<string, int> Contador de `nexo_mcp_rate_limits` por bucket_key. */
 	public static array $rate_hits = array();
+
+	/** @var array<string, string> Vencimiento (`expires_at`) de cada bucket de `nexo_mcp_rate_limits`. */
+	public static array $rate_expires = array();
+
+	/** @var list<string> Tablas borradas con `DROP TABLE`. */
+	public static array $dropped_tables = array();
+
+	/** @var array<string, int> Eventos de WP-Cron programados: hook => marca de tiempo. */
+	public static array $cron = array();
+
+	/** @var array<string, list<callable>> Acciones registradas con add_action. */
+	public static array $actions = array();
+
 	/** Filtros agregados con add_filter: lista de [hook, callback, prioridad, argumentos]. */
 	public static array $hooks = array();
 
@@ -162,6 +175,10 @@ final class WP_Test_State {
 		self::$terms_error = null;
 		self::$audit     = array();
 		self::$rate_hits = array();
+		self::$rate_expires   = array();
+		self::$dropped_tables = array();
+		self::$cron           = array();
+		self::$actions        = array();
 		self::$hooks     = array();
 		self::$filters   = array();
 		self::$user_id   = 1;
@@ -327,6 +344,34 @@ class WPDB_Test_Double {
 	public function query( $sql ) {
 		$sql = (string) $sql;
 		$q   = $this->strings( $sql );
+
+		// Limpieza por lotes: DELETE … WHERE col < fecha LIMIT n sobre las tablas propias.
+		if ( 1 === preg_match( '/^DELETE FROM `?(\w+)`? WHERE (\w+) < \'([^\']*)\' LIMIT (\d+)$/', $sql, $d ) ) {
+			$limit   = (int) $d[4];
+			$deleted = 0;
+			if ( str_ends_with( $d[1], 'nexo_mcp_audit_log' ) && 'occurred_at' === $d[2] ) {
+				foreach ( WP_Test_State::$audit as $i => $row ) {
+					if ( $deleted < $limit && (string) ( $row['occurred_at'] ?? '' ) < $d[3] ) {
+						unset( WP_Test_State::$audit[ $i ] );
+						++$deleted;
+					}
+				}
+				WP_Test_State::$audit = array_values( WP_Test_State::$audit );
+			} elseif ( str_ends_with( $d[1], 'nexo_mcp_rate_limits' ) && 'expires_at' === $d[2] ) {
+				foreach ( WP_Test_State::$rate_expires as $bucket => $expires ) {
+					if ( $deleted < $limit && $expires < $d[3] ) {
+						unset( WP_Test_State::$rate_expires[ $bucket ], WP_Test_State::$rate_hits[ $bucket ] );
+						++$deleted;
+					}
+				}
+			}
+			return $deleted;
+		}
+
+		if ( 1 === preg_match( '/^DROP TABLE IF EXISTS `?(\w+)`?$/', $sql, $d ) ) {
+			WP_Test_State::$dropped_tables[] = $d[1];
+			return 0;
+		}
 
 		// INSERT … ON DUPLICATE KEY UPDATE de `RateLimiter`: suma una unidad al bucket.
 		if ( str_starts_with( $sql, 'INSERT INTO' ) && str_contains( $sql, 'nexo_mcp_rate_limits' ) ) {
@@ -511,7 +556,24 @@ function rest_sanitize_boolean( $value ) {
 function is_wp_error( $thing ): bool { return $thing instanceof WP_Error; }
 function apply_filters( $hook, $value, ...$args ) { return array_key_exists( $hook, WP_Test_State::$filters ) ? WP_Test_State::$filters[ $hook ] : $value; }
 function do_action( $hook, ...$args ): void {}
-function add_action( ...$args ): bool { return true; }
+function add_action( $hook = '', $callback = null, ...$rest ): bool {
+	// Como WordPress: el mismo callback en el mismo hook no se registra dos veces.
+	if ( ! in_array( $callback, WP_Test_State::$actions[ (string) $hook ] ?? array(), true ) ) {
+		WP_Test_State::$actions[ (string) $hook ][] = $callback;
+	}
+	return true;
+}
+function wp_next_scheduled( $hook, $args = array() ) {
+	return WP_Test_State::$cron[ $hook ] ?? false;
+}
+function wp_schedule_event( $timestamp, $recurrence, $hook, $args = array() ): bool {
+	WP_Test_State::$cron[ $hook ] = (int) $timestamp;
+	return true;
+}
+function wp_unschedule_event( $timestamp, $hook, $args = array() ): bool {
+	unset( WP_Test_State::$cron[ $hook ] );
+	return true;
+}
 function add_filter( $hook, $callback, $priority = 10, $accepted_args = 1 ): bool {
 	WP_Test_State::$hooks[] = array( $hook, $callback, $priority, $accepted_args );
 	return true;

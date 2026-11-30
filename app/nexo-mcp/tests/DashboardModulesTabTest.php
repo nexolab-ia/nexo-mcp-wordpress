@@ -137,7 +137,7 @@ final class DashboardModulesTabTest extends NexoTestCase {
 	public function test_conserva_formulario_accion_y_grupo_de_opciones(): void {
 		$panel = $this->panel( $this->render( $this->fixture() ) );
 
-		$this->assertStringContainsString( '<form action="options.php" method="post" class="nexo-mcp-settings-form">', $panel );
+		$this->assertStringContainsString( '<form action="options.php" method="post" class="nexo-mcp-settings-form" id="nexo-mcp-settings-form">', $panel );
 		$this->assertSame( 1, substr_count( $panel, '<form' ) );
 	}
 
