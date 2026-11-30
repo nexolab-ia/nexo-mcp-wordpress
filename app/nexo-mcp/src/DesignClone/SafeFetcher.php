@@ -25,13 +25,19 @@ use WP_Error;
  * vez al conectar dejaría una ventana, y `wp_http_validate_url()` no bloquea
  * 169.254/16, 100.64/10 ni IPv6. Por eso cada petición queda fijada a la IP ya
  * validada: una acción `http_api_curl` de un solo uso instala `CURLOPT_RESOLVE`
- * (`host:puerto:ip`) y se retira al terminar la petición, con éxito o error, y un
- * filtro `http_api_transports` fuerza curl. Si la petición no pasó por curl (otro
- * transporte, o un plugin que cortocircuita la petición) se rechaza con
- * `nexo_mcp_clone_not_pinned` en lugar de leer sin fijar. `reject_unsafe_urls`
- * sigue activo como segunda capa. Residual: el fijado depende de que WordPress
- * invoque `http_api_curl`; un proxy HTTP configurado en WordPress resuelve el
- * destino por su cuenta y no queda fijado.
+ * (`host:puerto:ip`) y se retira al terminar la petición, con éxito o error.
+ *
+ * Sólo curl sabe fijar: en WordPress 6.9 `WP_Http::request()` ya no consulta
+ * `http_api_transports`, y sin curl Requests cae a sockets y la petición saldría
+ * sin fijar. Por eso, ANTES de cualquier petición a un host por nombre se
+ * comprueba que curl esté disponible (`\WpOrg\Requests\Transport\Curl::test()`,
+ * o `curl_init` si esa clase no existe) y, si no, se devuelve
+ * `nexo_mcp_clone_not_pinned` sin pedir nada. Si curl existe pero la acción no
+ * llegó a ejecutarse (un plugin que cortocircuita la petición), la respuesta se
+ * descarta con el mismo código. `reject_unsafe_urls` sigue activo como segunda
+ * capa. Residuales: ese último caso ya envió la petición; un proxy HTTP
+ * configurado en WordPress resuelve el destino por su cuenta y no queda fijado;
+ * un host que es una IP literal no se resuelve y no necesita fijado.
  *
  * Devuelve `array{final_url: string, body: string, content_type: string}` o un
  * `WP_Error` con código estable: `nexo_mcp_clone_url_invalid`,
@@ -112,14 +118,25 @@ final class SafeFetcher {
 	private $curl_setopt;
 
 	/**
+	 * Indica si curl está disponible para fijar la conexión.
+	 *
+	 * @var callable(): bool
+	 */
+	private $curl_available;
+
+	/**
 	 * Crea el lector.
 	 *
 	 * @param (callable(string): array<int, string>)|null $resolver    Resuelve un host a sus IP (v4 y v6); por omisión, el DNS del sistema.
 	 * @param (callable(mixed, int, mixed): bool)|null    $curl_setopt Instala una opción en el manejador de curl; por omisión, `curl_setopt()`.
+	 * @param (callable(): bool)|null                     $curl_available Indica si curl puede usarse; por omisión, `Curl::test()` de Requests (o `curl_init`).
 	 */
-	public function __construct( ?callable $resolver = null, ?callable $curl_setopt = null ) {
-		$this->resolver    = $resolver ?? array( self::class, 'resolve_host' );
-		$this->curl_setopt = $curl_setopt ?? static fn( $handle, int $option, $value ): bool => curl_setopt( $handle, $option, $value ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- fija la conexión a la IP validada.
+	public function __construct( ?callable $resolver = null, ?callable $curl_setopt = null, ?callable $curl_available = null ) {
+		$this->resolver       = $resolver ?? array( self::class, 'resolve_host' );
+		$this->curl_setopt    = $curl_setopt ?? static fn( $handle, int $option, $value ): bool => curl_setopt( $handle, $option, $value ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- fija la conexión a la IP validada.
+		$this->curl_available = $curl_available ?? static fn(): bool => class_exists( '\WpOrg\Requests\Transport\Curl' )
+			? (bool) \WpOrg\Requests\Transport\Curl::test()
+			: function_exists( 'curl_init' );
 	}
 
 	/**
@@ -240,8 +257,13 @@ final class SafeFetcher {
 			return wp_safe_remote_get( $url, $args );
 		}
 
-		$entry     = $target['host'] . ':' . $target['port'] . ':' . ( str_contains( $ip, ':' ) ? '[' . $ip . ']' : $ip );
-		$on_curl   = function ( $handle, $parsed_args = null, $request_url = null ) use ( $entry, $url, &$pinned ): void {
+		// Sin curl la petición saldría sin fijar: no se hace.
+		if ( ! ( $this->curl_available )() ) {
+			return new WP_Error( 'nexo_mcp_clone_not_pinned', __( 'No se pudo fijar la conexión a la dirección verificada (se requiere curl); se rechaza la lectura por seguridad.', 'nexo-mcp' ) );
+		}
+
+		$entry   = $target['host'] . ':' . $target['port'] . ':' . ( str_contains( $ip, ':' ) ? '[' . $ip . ']' : $ip );
+		$on_curl = function ( $handle, $parsed_args = null, $request_url = null ) use ( $entry, $url, &$pinned ): void {
 			if ( is_string( $request_url ) && $request_url !== $url ) {
 				return;
 			}
@@ -249,16 +271,13 @@ final class SafeFetcher {
 			$option = defined( 'CURLOPT_RESOLVE' ) ? (int) CURLOPT_RESOLVE : 10203;
 			$pinned = true === ( $this->curl_setopt )( $handle, $option, array( $entry ) );
 		};
-		$transport = static fn(): array => array( 'curl' );
 
 		add_action( 'http_api_curl', $on_curl, 10, 3 );
-		add_filter( 'http_api_transports', $transport, PHP_INT_MAX, 1 );
 
 		try {
 			$response = wp_safe_remote_get( $url, $args );
 		} finally {
 			remove_action( 'http_api_curl', $on_curl, 10 );
-			remove_filter( 'http_api_transports', $transport, PHP_INT_MAX );
 		}
 
 		if ( ! $pinned && ! is_wp_error( $response ) ) {

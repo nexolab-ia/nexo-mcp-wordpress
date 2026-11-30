@@ -30,13 +30,17 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 	/** @var list<array{0: int, 1: mixed}> Opciones de curl que el lector instaló, en orden. */
 	private array $curl_options = array();
 
+	/** Disponibilidad de curl que ve el lector (el transporte real depende del PHP del servidor). */
+	private bool $curl_available = true;
+
 	private function fetcher(): SafeFetcher {
 		return new SafeFetcher(
 			fn( string $host ): array => $this->dns[ $host ] ?? array(),
 			function ( $handle, int $option, $value ): bool {
 				$this->curl_options[] = array( $option, $value );
 				return true;
-			}
+			},
+			fn(): bool => $this->curl_available
 		);
 	}
 
@@ -320,16 +324,14 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 
 		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
 
-		$this->assertSame( array( 'action' => 1, 'filter' => 1 ), $during );
+		$this->assertSame( array( 'action' => 1, 'filter' => 0 ), $during );
 		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
-		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
 	}
 
 	public function test_pin_hooks_are_removed_after_a_transport_error_and_after_an_http_error(): void {
 		\WP_Test_State::$http_handler = fn(): \WP_Error => new \WP_Error( 'http_request_failed', 'timeout' );
 		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
 		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
-		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
 
 		\WP_Test_State::$http_handler = function (): never {
 			throw new \RuntimeException( 'boom' );
@@ -341,18 +343,28 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 			$this->assertSame( 'boom', $e->getMessage() );
 		}
 		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
-		$this->assertSame( array(), array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] ) );
 	}
 
 	public function test_fetch_is_refused_when_curl_is_not_available(): void {
+		// Sin curl, Requests cae a sockets y la petición saldría sin fijar: no debe hacerse ninguna.
+		$this->curl_available         = false;
 		\WP_Test_State::$http_transports = array( 'streams' );
 		\WP_Test_State::$http_handler    = fn(): array => $this->ok();
 
-		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_fetch_failed' );
+		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_not_pinned' );
+		$this->assertSame( array(), $this->requested() );
 		$this->assertSame( array(), $this->pins() );
+		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
 	}
 
-	public function test_fetch_is_refused_when_another_transport_is_used_anyway(): void {
+	public function test_ip_literal_host_without_curl_is_still_fetched(): void {
+		$this->curl_available         = false;
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$this->assertIsArray( $this->fetcher()->fetch( 'https://8.8.8.8/', 1000, SafeFetcher::KIND_HTML ) );
+	}
+
+	public function test_fetch_is_refused_when_the_pin_never_ran(): void {
 		\WP_Test_State::$http_force_streams = true;
 		\WP_Test_State::$http_handler       = fn(): array => $this->ok();
 
@@ -360,6 +372,18 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 
 		$this->assert_error( $result, 'nexo_mcp_clone_not_pinned' );
 		$this->assertSame( array(), $this->pins() );
+	}
+
+	public function test_no_transport_filter_is_registered_at_any_time(): void {
+		$seen                         = null;
+		\WP_Test_State::$http_handler = function () use ( &$seen ): array {
+			$seen = array_filter( \WP_Test_State::$hooks, static fn( array $h ): bool => 'http_api_transports' === $h[0] );
+			return $this->ok();
+		};
+
+		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertSame( array(), $seen );
 	}
 
 	public function test_ip_literal_hosts_need_no_pin(): void {

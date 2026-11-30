@@ -155,7 +155,7 @@ final class WP_Test_State {
 	/** @var list<string> Transportes HTTP que "existen" en el WordPress simulado. */
 	public static array $http_transports = array( 'curl', 'streams' );
 
-	/** Si es true, el transporte elegido ignora el filtro `http_api_transports` (un plugin que lo pisa) y usa streams. */
+	/** Si es true, la petición usa sockets aunque haya curl (un plugin que cortocircuita el transporte). */
 	public static bool $http_force_streams = false;
 
 	public static function reset(): void {
@@ -574,19 +574,9 @@ if ( ! function_exists( 'wp_safe_remote_get' ) ) {
 	function wp_safe_remote_get( $url, $args = array() ) {
 		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
 
-		// Elección de transporte como `WP_Http::_get_first_available_transport()`: filtro `http_api_transports`
-		// y, si el elegido es curl, la acción `http_api_curl` con el manejador antes de ejecutar.
-		$transports = array( 'curl', 'streams' );
-		foreach ( WP_Test_State::$hooks as $registered ) {
-			if ( 'http_api_transports' === $registered[0] ) {
-				$transports = (array) call_user_func( $registered[1], $transports, $args, (string) $url );
-			}
-		}
-		$transports = array_values( array_intersect( $transports, WP_Test_State::$http_transports ) );
-		$chosen     = WP_Test_State::$http_force_streams ? 'streams' : ( $transports[0] ?? null );
-		if ( null === $chosen ) {
-			return new WP_Error( 'http_failure', 'No hay transporte HTTP disponible.' );
-		}
+		// Transporte como `WP_Http::request()` de WordPress 6.9: Requests usa curl si existe y, si no, sockets
+		// (la petición sale igual, sin la acción `http_api_curl`). El filtro `http_api_transports` ya no se consulta.
+		$chosen = ( WP_Test_State::$http_force_streams || ! in_array( 'curl', WP_Test_State::$http_transports, true ) ) ? 'streams' : 'curl';
 		if ( 'curl' === $chosen ) {
 			$handle = new stdClass();
 			foreach ( WP_Test_State::$actions['http_api_curl'] ?? array() as $callback ) {
