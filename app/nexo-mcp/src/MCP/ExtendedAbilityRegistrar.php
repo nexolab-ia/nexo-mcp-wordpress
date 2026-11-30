@@ -894,7 +894,8 @@ final class ExtendedAbilityRegistrar {
 			'read',
 			array(
 				'type'                 => 'object',
-				'properties'           => array(),
+				// Objeto vacío, no array(): en JSON un array vacío sale como [] y los clientes MCP rechazan la lista.
+				'properties'           => new \stdClass(),
 				'additionalProperties' => false,
 			),
 			fn() => $this->builders->list_divi_theme_builder(),

@@ -66,7 +66,8 @@ final class DiviListThemeBuilderToolTest extends NexoTestCase implements DiviTem
 		$this->assertContains( 'nexo-mcp/' . self::LIST, ExtendedAbilityRegistrar::ABILITIES );
 		$this->assertTrue( $tool['meta']['annotations']['readonly'] );
 		$this->assertFalse( $tool['input_schema']['additionalProperties'] );
-		$this->assertSame( array(), $tool['input_schema']['properties'] );
+		$this->assertEquals( new \stdClass(), $tool['input_schema']['properties'] );
+		$this->assertStringContainsString( '"properties":{}', (string) wp_json_encode( $tool['input_schema'] ), 'MCP exige un objeto JSON' );
 
 		foreach ( array( 'mcp:divi_theme_builder', 'todo el sitio', 'UNA sola plantilla', 'gana', 'default', 'use_on', 'exclude_from', 'divi/post-content', 'publish', '7 días', 'auto-draft', 'ours', 'winner', 'shadows', 'catalog', 'nexo_mcp_divi_template_denied', 'nexo_mcp_divi5_required' ) as $needle ) {
 			$this->assertStringContainsString( $needle, $tool['description'], $needle );
