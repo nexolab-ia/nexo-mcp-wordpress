@@ -147,6 +147,28 @@ final class PermissionPolicy {
 	}
 
 	/**
+	 * Comprueba una lectura de un módulo que hace pedidos a URLs externas (p. ej. `analyze-site-design`).
+	 *
+	 * Es lectura (el modo sólo lectura no la bloquea), pero con alcances por conexión exige el alcance pleno del módulo:
+	 * un token de lectura general (`mcp:read`) no puede disparar pedidos salientes desde el sitio.
+	 *
+	 * @param string $setting_key          Interruptor del módulo.
+	 * @param string $nexo_capability      Capacidad Nexo específica.
+	 * @param string $wordpress_capability Capacidad nativa.
+	 * @param mixed  ...$args              Argumentos de meta capability.
+	 */
+	public function can_module_read_outbound(
+		string $setting_key,
+		string $nexo_capability,
+		string $wordpress_capability,
+		...$args
+	): bool {
+		return (bool) $this->settings->get( $setting_key )
+			&& $this->can_read( $wordpress_capability, ...$args )
+			&& $this->grants( $nexo_capability, 'write' );
+	}
+
+	/**
 	 * Comprueba escritura de un módulo opcional.
 	 *
 	 * @param string $setting_key          Interruptor del módulo.

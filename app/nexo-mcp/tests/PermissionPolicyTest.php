@@ -166,6 +166,38 @@ final class PermissionPolicyTest extends NexoTestCase {
 		$this->assertTrue( $policy->can_destroy( 'delete_post' ) );
 	}
 
+	public function test_lectura_con_pedidos_salientes_exige_el_alcance_pleno_del_modulo(): void {
+		$policy = new PermissionPolicy(
+			$this->settings(
+				array(
+					'builders_tools_enabled'    => true,
+					'enforce_connection_scopes' => true,
+				)
+			)
+		);
+
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read' ) );
+		$this->assertTrue( $policy->can_module_read( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' ), 'una lectura común sigue alcanzando con mcp:read' );
+		$this->assertFalse( $policy->can_module_read_outbound( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' ), 'con mcp:read no alcanza para pedir URLs externas' );
+
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read', 'mcp:builders' ) );
+		$this->assertTrue( $policy->can_module_read_outbound( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' ) );
+
+		// Sigue siendo lectura: el modo sólo lectura no la bloquea, y el interruptor del módulo sí.
+		$read_only = new PermissionPolicy(
+			$this->settings(
+				array(
+					'builders_tools_enabled'    => true,
+					'enforce_connection_scopes' => true,
+					'read_only'                 => true,
+				)
+			)
+		);
+		$this->assertTrue( $read_only->can_module_read_outbound( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' ) );
+		$off = new PermissionPolicy( $this->settings( array( 'builders_tools_enabled' => false ) ) );
+		$this->assertFalse( $off->can_module_read_outbound( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' ) );
+	}
+
 	public function test_token_sin_mcp_connect_no_conecta(): void {
 		$policy = new PermissionPolicy( $this->settings() );
 		$this->connect_with_scopes( array( 'mcp:read' ) );

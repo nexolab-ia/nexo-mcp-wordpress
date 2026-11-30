@@ -369,7 +369,8 @@ final class ExtendedAbilityRegistrar {
 				'additionalProperties' => false,
 			),
 			fn( array $input ) => $this->design_reader()->read( is_string( $input['url'] ?? null ) ? $input['url'] : '' ),
-			fn() => $this->module_read( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
+			// Hace pedidos salientes: con alcances por conexión exige mcp:builders, no basta mcp:read.
+			fn() => $this->policy->can_module_read_outbound( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
 		);
 		$this->ability(
 			'clone-site-design',
