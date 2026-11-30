@@ -39,6 +39,20 @@ final class AbilityCatalogTest extends NexoTestCase {
 		$this->assertSame( $allowlist, $registered );
 	}
 
+	public function test_ningun_esquema_publica_properties_como_array_json(): void {
+		$this->registered_names();
+		$invalid = array();
+
+		foreach ( \WP_Test_State::$abilities as $name => $ability ) {
+			// En JSON, un array de PHP vacío sale como [] y MCP exige un objeto: los clientes rechazan la lista entera.
+			if ( 1 === preg_match( '/"properties":\[/', (string) wp_json_encode( $ability['input_schema'] ?? array() ) ) ) {
+				$invalid[] = $name;
+			}
+		}
+
+		$this->assertSame( array(), $invalid );
+	}
+
 	public function test_ninguna_herramienta_esta_en_las_dos_listas(): void {
 		$this->assertSame(
 			array(),
