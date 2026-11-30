@@ -1,0 +1,15 @@
+:root { --muted: #555555; }
+/* botones */
+.btn { display: inline-block; background-color: #ff6b35; color: #ffffff; padding: 12px 24px; border-radius: 6px; font-weight: 600; }
+.btn-primary { background-color: #1a73e8; border-radius: 8px; }
+.lead { font-size: 20px; color: var(--muted); }
+.features { padding: 64px 24px; background: #f5f7fa; }
+.feature-grid { display: flex; gap: 24px; }
+.feature { padding: 16px; }
+h2 { font-family: Poppins; font-size: 32px; color: #0b1d3a; }
+h3 { font-size: 20px !important; }
+.cta { background: rgb(11, 29, 58); color: #fff; padding: 64px 24px; text-align: center; }
+.btn-accent { background: #ff6b35; color: #fff; border-radius: 4px; }
+.site-footer { background: #0b1d3a; color: #c9d3e6; padding: 32px 24px; font-size: 14px; }
+.site-footer a:hover { color: #ff0000; }
+@media (min-width: 900px) { .features { padding: 10px; } }

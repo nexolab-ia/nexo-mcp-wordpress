@@ -159,12 +159,13 @@ final class SafeFetcher {
 	/**
 	 * Descarga una URL.
 	 *
-	 * @param string $url       URL absoluta.
-	 * @param int    $max_bytes Tope del cuerpo en bytes.
-	 * @param string $kind      `KIND_HTML` o `KIND_CSS`.
+	 * @param string     $url       URL absoluta.
+	 * @param int        $max_bytes Tope del cuerpo en bytes.
+	 * @param string     $kind      `KIND_HTML` o `KIND_CSS`.
+	 * @param float|null $max_seconds Plazo total de esta lectura si es menor a 20 s (0 = no pide nada).
 	 * @return array{final_url: string, body: string, content_type: string}|WP_Error
 	 */
-	public function fetch( string $url, int $max_bytes, string $kind ) {
+	public function fetch( string $url, int $max_bytes, string $kind, ?float $max_seconds = null ) {
 		$allowed = self::TYPES[ $kind ] ?? null;
 
 		if ( null === $allowed || $max_bytes < 1 ) {
@@ -172,7 +173,8 @@ final class SafeFetcher {
 		}
 
 		$current  = trim( $url );
-		$deadline = ( $this->clock )() + self::DEADLINE;
+		$limit    = null === $max_seconds ? (float) self::DEADLINE : min( (float) self::DEADLINE, max( 0.0, $max_seconds ) );
+		$deadline = ( $this->clock )() + $limit;
 
 		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
 			$checked = $this->validate( $current );

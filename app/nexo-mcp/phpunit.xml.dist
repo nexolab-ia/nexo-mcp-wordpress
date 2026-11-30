@@ -10,6 +10,10 @@
             <directory>tests</directory>
         </testsuite>
     </testsuites>
+    <!-- La suite ronda los 120 MB: no depende del memory_limit por defecto de cada entorno (128M en php-cli). -->
+    <php>
+        <ini name="memory_limit" value="512M"/>
+    </php>
     <source>
         <include>
             <directory>src</directory>
