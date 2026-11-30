@@ -99,6 +99,7 @@ insertar_limite "$marca-vencido-2" 9 -60
 insertar_limite "$marca-vigente-1" 7 3600
 insertar_limite "$marca-vigente-2" 3 600
 verificar "límite vencido 1 antes" "4" "$(hits_limite "$marca-vencido-1")"
+verificar "límite vencido 2 antes" "9" "$(hits_limite "$marca-vencido-2")"
 limpiar
 verificar "límite vencido 1 tras la limpieza" "ninguna" "$(hits_limite "$marca-vencido-1")"
 verificar "límite vencido 2 tras la limpieza" "ninguna" "$(hits_limite "$marca-vencido-2")"
