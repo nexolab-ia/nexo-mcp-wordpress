@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace NexoDev\NexoMCP\Builders;
 
 use NexoDev\NexoMCP\Cache\BestEffortPurge;
+use NexoDev\NexoMCP\Cache\PurgesPageCache;
 
 use NexoDev\NexoMCP\WordPress\WorkingCopy;
 
@@ -21,7 +22,7 @@ use NexoDev\NexoMCP\WordPress\WorkingCopy;
  * ({@see Divi5Tree}) y las escrituras llegan con herramientas propias, así que
  * las del contrato genérico devuelven error en vez de simular éxito.
  */
-final class Divi5Adapter implements BuilderAdapter {
+final class Divi5Adapter implements BuilderAdapter, PurgesPageCache {
 
 	/**
 	 * Esquema que resume las condiciones de visualización al leer (S7).

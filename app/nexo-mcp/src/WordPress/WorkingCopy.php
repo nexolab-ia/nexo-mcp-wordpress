@@ -12,6 +12,7 @@ namespace NexoDev\NexoMCP\WordPress;
 use NexoDev\NexoMCP\Builders\BuilderBackup;
 use NexoDev\NexoMCP\Builders\BuilderRegistry;
 use NexoDev\NexoMCP\Cache\CachePurger;
+use NexoDev\NexoMCP\Cache\PurgesPageCache;
 use NexoDev\NexoMCP\Support\PostLock;
 use NexoDev\NexoMCP\Support\Settings;
 
@@ -417,17 +418,22 @@ final class WorkingCopy {
 		$this->copy_terms( $copy->ID, $original->ID, $original->post_type );
 		$this->copy_meta( $copy->ID, $original->ID );
 
-		$merged = get_post( $original->ID );
+		$merged      = get_post( $original->ID );
+		$page_purged = false;
 
 		if ( $merged instanceof \WP_Post ) {
 			$adapter = $this->registry->resolve( $merged );
 
 			if ( null !== $adapter ) {
 				$adapter->flush( $merged );
+				$page_purged = $adapter instanceof PurgesPageCache;
 			}
 		}
 
-		$this->cache->after_post_change( $original->ID );
+		// Un adaptador que ya avisó al plugin de caché (Divi) no necesita una segunda purga de la misma página.
+		if ( ! $page_purged ) {
+			$this->cache->after_post_change( $original->ID );
+		}
 
 		wp_delete_post( $copy->ID, true );
 		delete_post_meta( $original->ID, self::META_DRAFT );

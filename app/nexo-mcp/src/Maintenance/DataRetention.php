@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Maintenance;
 
+use NexoDev\NexoMCP\Audit\AuditLogger;
+use NexoDev\NexoMCP\Audit\AuditRepository;
 use NexoDev\NexoMCP\Support\Settings;
 
 /**
@@ -90,9 +92,36 @@ final class DataRetention {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Tabla propia; $sql preparado arriba.
 			$deleted = $wpdb->query( $sql );
 
+			if ( false === $deleted ) {
+				self::log_failure( $table, (string) ( $wpdb->last_error ?? '' ) );
+
+				return;
+			}
+
 			if ( ! is_int( $deleted ) || $deleted < self::BATCH ) {
 				return;
 			}
+		}
+	}
+
+	/**
+	 * Deja en el historial que una limpieza no se pudo hacer: la tarea corre sin nadie mirando y, si no, el fallo no
+	 * dejaría rastro. Un fallo al registrar tampoco frena la limpieza de la otra tabla.
+	 *
+	 * @param string $table Tabla propia, sin prefijo.
+	 * @param string $error Mensaje de la base de datos.
+	 */
+	private static function log_failure( string $table, string $error ): void {
+		try {
+			( new AuditLogger( new AuditRepository() ) )->log(
+				'data-cleanup',
+				'admin',
+				'error',
+				array( 'table' => $table ),
+				array( 'error' => '' !== $error ? $error : 'DELETE failed' )
+			);
+		} catch ( \Throwable $e ) {
+			return;
 		}
 	}
 }

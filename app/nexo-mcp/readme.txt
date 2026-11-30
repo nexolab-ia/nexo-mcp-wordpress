@@ -4,7 +4,7 @@ Tags: mcp, ai, abilities-api, woocommerce, oauth
 Requires at least: 6.9
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 1.15.0
+Stable tag: 1.15.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,11 @@ Sí. En Accesos (OAuth) cada conexión muestra sus alcances y puedes ampliarlos 
 No. Su módulo sólo se habilita si WooCommerce está activo.
 
 == Changelog ==
+
+= 1.15.1 =
+* Si la limpieza diaria no puede borrar una tabla, o un plugin de caché falla al vaciar tras una escritura de Divi, queda en Actividad como error (`data-cleanup`, `cache-purge`) en vez de perderse en silencio.
+* Publicar la copia de trabajo de una página de Divi vacía su caché una sola vez (antes, dos).
+* En Sistema, si la dirección del proxy y los días de retención son inválidos a la vez, se avisan los dos errores juntos.
 
 = 1.15.0 =
 * Retención de la actividad: en Sistema › Datos se elige cuántos días se guarda (7 a 3650, 90 por defecto). Una tarea diaria borra la actividad más vieja y los límites de uso vencidos, que antes crecían sin tope.
