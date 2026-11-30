@@ -37,7 +37,7 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
 ## Tasks
 
 - [x] T1 (S2) Lector seguro de URL (`src/DesignClone/SafeFetcher.php`): esquemas, IP pública por DNS en cada salto,
-  redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215.
+  redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215, 1977440.
 - [ ] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
   herramienta `analyze-site-design`. Ruta: worker. Risk: none salvo lo que herede de T1.
 - [ ] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker.
@@ -65,3 +65,7 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   negándose sin pedir nada si no hay curl (60d6215; en WP 6.9 `http_api_transports` no se consulta). Más rangos bloqueados
   (6to4, Teredo, 64:ff9b:1::/48, fec0::/10, 192.88.99.0/24) y `%`/`\` rechazados. 35 pruebas; suite 3149 OK. Residuales
   documentados: proxy de WordPress, plugin que corta con `pre_http_request`, IP literales sin anclar (no hay DNS).
+- L4 (2026-11-30) Review nativa `review-c999272fb9202a31` de T1 (a2a0829..a192640): aprobada con avisos. Corregidos en
+  1977440: si el anclaje falla el pedido no sale (`PinFailure`), se anclan todas las IP validadas (y el host con y sin punto
+  final), tope total de 20 s por lectura (`nexo_mcp_clone_timeout`), URL recortada y espacios del `Location`
+  codificados, pruebas del resolvedor y de curl por defecto. 43 pruebas; suite 3157 OK.
