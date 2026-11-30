@@ -111,3 +111,12 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   Verificación independiente: 83 herramientas × 19 escenarios, sólo cambia `analyze-site-design` (connect+read → DENY,
   +builders → ALLOW; sólo lectura no la bloquea). Aviso: un token emitido en «Solo revisar» no trae `mcp:builders`
   (documentado). Suite 3284 OK.
+- L11 (2026-11-30) Pedido: «Corre la prueba en vivo» (Divi 5, antes SKIP). Contenedor local aislado `nexo-mcp-divi`
+  (8095, Divi 5.19.1, WP 6.9.4; Divi 5 necesita más de 128M: wp-cli con 1G y `WP_MEMORY_LIMIT` 512M). Verificación
+  independiente con `builder: divi5`: getbootstrap.com/pricing (2,2 s, 6 secciones, 79 nodos) y wordpress.org (5 s, 19
+  secciones, 135 nodos), 0 omitidos, 0 avisos; borradores `page` con `wp:divi/*` que el `BlockParser` de Divi acepta,
+  `get-page-structure` OK, render del servidor y vista previa 200 sin errores, constructor visual (`et_fb=1`) 200. Sin
+  URL, host, marca ni palabras del origen. Clonar no cambió ninguna opción global; las 3 llamadas propuestas a
+  `set-divi-global-color` funcionan (con `divi_design_tools_enabled`) y se deshicieron con `undo-divi-design-change`.
+  Otras páginas intactas; destinos privados rechazados sin crear borradores. No verificado: cómo se ve dentro del
+  constructor visual (requiere navegador) y `set-divi-typography` ejecutado.
