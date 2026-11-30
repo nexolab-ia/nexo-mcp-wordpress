@@ -28,12 +28,25 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
   5 plugins con su API pública real (por entrada y global), sin fallar si el plugin no está.
 - S5. Historial de presets. Decisión del usuario: «Dejarlo fuera (Recomendada)»: «El tope que ya existe alcanza. Nos
   enfocamos en las tablas y las cachés.» No se toca `nexo_mcp_divi_design_history`.
+- S7. Prueba contra MySQL real. Pedido del usuario: «Realicemos la prueba contra Mysql con orbstack»; respuesta:
+  «Script versionado + paso en la CI e2e (Recomendada)»: «tools/prueba_datos_mysql.sh queda en el repo y la CI lo
+  corre junto a las pruebas punta a punta. Cambia la CI (un PR chico)». Contra el WordPress 6.9 + MySQL 8 de
+  `app/docker-compose.yml` (vía `tools/wpcli.sh`) comprueba: (a) retención: con N días, las filas de auditoría más viejas
+  se borran y las nuevas quedan, también con más de 1000 filas viejas (lotes `DELETE … LIMIT` con `%i`); (b) límites de
+  uso vencidos se borran y los vigentes quedan con sus `hits`; (c) el evento `nexo_mcp_data_cleanup` está programado y
+  `wp cron event run` lo ejecuta; (d) con `nexo_mcp_rate_limits` renombrada, el DELETE falla, queda en auditoría una
+  fila `data-cleanup` con estado `error` y el mensaje real de MySQL, y la auditoría vieja igual se borra; (e)
+  `uninstall.php` (incluido con `WP_UNINSTALL_PLUGIN`, nunca `wp plugin uninstall`, que borraría la carpeta montada)
+  con la casilla apagada deja las 5 tablas y con la casilla encendida las borra; las opciones siguen. Al terminar
+  restaura tablas (`Installer::install()`), nombre de tabla y ajustes, aun si falla. Sale distinto de 0 si algo falla.
+  Localmente corre aislado en OrbStack (otro `COMPOSE_PROJECT_NAME` y `NEXO_WP_PORT`), sin tocar el sitio de 8080.
 - S6. Pruebas PHPUnit con RED primero por regla (S1-S4), docs (README, readme.txt changelog) y versión 1.15.0.
 
 ## Tasks
 
 - [x] T1 (S1, S2, S3) Retención de auditoría, limpieza de límites vencidos y casilla de desinstalar. Ruta: worker. Risk: item 1 (borra datos guardados). Commit: 54eddf2, 543b21e.
 - [x] T2 (S4) Divi por `CachePurger` y 5 proveedores nuevos. Ruta: worker. Risk: item 3 (cambia el vaciado que usan escrituras existentes) e item 6 (sin pruebas contra los plugins reales). Commit: be5a403, 543b21e.
+- [ ] T4 (S7) Script `tools/prueba_datos_mysql.sh`, paso en la CI e2e y docs. Ruta: worker (respaldo de contexto). Risk: item 5 (cambia la CI).
 - [x] T3 (S6) Docs, versión 1.15.0, suite completa. Ruta: padre inline. Risk: none. Commit: ver L3.
 
 ## Log
@@ -73,3 +86,5 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
   hizo (R3-001); `DataRetention` registra un DELETE fallido como `data-cleanup` error y sigue con la otra tabla, y
   `BestEffortPurge` registra la excepción como `cache-purge` error (R4); Sistema avisa a la vez el proxy y la retención
   inválidos. Suite 3114 OK (2 deprecaciones previas, también en la base), PHPCS y PHPStan limpios.
+- L5 (2026-11-30) v1.15.1 publicada (PR #56 → 5b69f0f, run 46412370611). Pedido verbatim: «Realicemos la prueba
+  contra Mysql con orbstack». Respuesta: «Script versionado + paso en la CI e2e (Recomendada)». Se agrega S7/T4.
