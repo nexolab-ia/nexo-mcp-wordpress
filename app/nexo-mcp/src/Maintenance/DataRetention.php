@@ -57,9 +57,12 @@ final class DataRetention {
 	public static function run(): void {
 		$days = (int) ( new Settings() )->get( 'audit_retention_days' );
 
+		// Un valor editado a mano en la base fuera del rango del panel (7-3650) se acota en vez de borrar de más.
 		if ( $days < 1 ) {
 			$days = 90;
 		}
+
+		$days = max( 7, min( 3650, $days ) );
 
 		self::purge_before( 'nexo_mcp_audit_log', 'occurred_at', gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) ) );
 		self::purge_before( 'nexo_mcp_rate_limits', 'expires_at', gmdate( 'Y-m-d H:i:s', time() ) );

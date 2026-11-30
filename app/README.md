@@ -846,7 +846,19 @@ Reglas que siempre se cumplen:
   Con «Editar lo publicado directamente» las ediciones vuelven a ir en vivo salvo
   `draft: true`.
 - Cada llamada —también las rechazadas— queda en **Actividad**, sin datos
-  sensibles.
+  sensibles. Una tarea diaria (`nexo_mcp_data_cleanup`) borra la actividad más
+  vieja que la **retención** de Sistema › Datos (7 a 3650 días, 90 por defecto)
+  y los límites de uso ya vencidos. En la misma sección, **Borrar datos al
+  desinstalar** (apagada por defecto) hace que desinstalar el plugin borre sus 5
+  tablas (`nexo_mcp_audit_log`, `nexo_mcp_rate_limits`, `nexo_mcp_oauth_clients`,
+  `nexo_mcp_oauth_codes`, `nexo_mcp_oauth_tokens`); sin marcarla quedan en la base.
+- Tras escribir se vacía la caché de página de los plugins reconocidos (WP
+  Rocket, LiteSpeed, W3 Total Cache, Swift, WP Super Cache, WP Fastest Cache,
+  SiteGround Speed Optimizer, Breeze y Nginx Helper con la purga encendida), si
+  «Purgar la caché al escribir» (Sistema) está activo. Las escrituras de Divi también: la de una página
+  vacía esa página; Theme Builder, diseño global, presets e ítems globales de la
+  biblioteca vacían todo el sitio. Un fallo del plugin de caché no deshace la
+  escritura.
 
 ## 4. Servicio de licencias (opcional)
 

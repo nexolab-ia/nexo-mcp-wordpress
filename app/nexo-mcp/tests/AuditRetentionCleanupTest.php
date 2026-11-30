@@ -42,6 +42,30 @@ final class AuditRetentionCleanupTest extends NexoTestCase {
 		$this->assertSame( array( 'new' ), $this->audit_tools() );
 	}
 
+	public function test_a_stored_retention_below_the_minimum_keeps_at_least_7_days(): void {
+		$this->set_retention( 3 );
+		\WP_Test_State::$audit = array(
+			array( 'tool' => 'old', 'occurred_at' => $this->at( 8 ) ),
+			array( 'tool' => 'kept', 'occurred_at' => $this->at( 5 ) ),
+		);
+
+		DataRetention::run();
+
+		$this->assertSame( array( 'kept' ), $this->audit_tools() );
+	}
+
+	public function test_a_stored_retention_above_the_maximum_keeps_at_most_3650_days(): void {
+		$this->set_retention( 99999 );
+		\WP_Test_State::$audit = array(
+			array( 'tool' => 'old', 'occurred_at' => $this->at( 3651 ) ),
+			array( 'tool' => 'kept', 'occurred_at' => $this->at( 3649 ) ),
+		);
+
+		DataRetention::run();
+
+		$this->assertSame( array( 'kept' ), $this->audit_tools() );
+	}
+
 	public function test_audit_rows_older_than_n_days_are_deleted_and_newer_kept(): void {
 		$this->set_retention( 30 );
 		\WP_Test_State::$audit = array(

@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Builders;
 
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
+
 use NexoDev\NexoMCP\WordPress\WorkingCopy;
 
 /**
@@ -132,6 +134,18 @@ final class Divi5Adapter implements BuilderAdapter {
 	}
 
 	/**
+	 * Borra el CSS y la caché de Divi de una página, sin avisar a los plugins de caché de página.
+	 *
+	 * Para quien ya hace una sola purga global (un ítem global de la biblioteca toca muchas páginas): llamar a
+	 * {@see self::flush()} por cada una purgaría una por una lo que una purga global ya cubre.
+	 *
+	 * @param \WP_Post $post Contenido modificado.
+	 */
+	public function flush_divi_only( \WP_Post $post ): void {
+		$this->clear_divi( $post, true );
+	}
+
+	/**
 	 * Purga la caché de un layout del Theme Builder recién creado y sin asignar: no se muestra en ninguna página, así que
 	 * no hay CSS de todo el sitio que renovar (sólo el suyo y los plugins de caché).
 	 *
@@ -148,6 +162,27 @@ final class Divi5Adapter implements BuilderAdapter {
 	 * @param bool     $site_wide Si un layout vivo renueva también la caché de todo el sitio.
 	 */
 	private function purge( \WP_Post $post, bool $site_wide ): void {
+		$live_layout = $this->clear_divi( $post, $site_wide );
+
+		// Un layout vivo cambia lo que ven todas las páginas que su plantilla cubre: purga global. Lo demás, sólo su página.
+		if ( $live_layout ) {
+			BestEffortPurge::site();
+
+			return;
+		}
+
+		BestEffortPurge::post( $post->ID );
+	}
+
+	/**
+	 * Borra el CSS y la caché de Divi de un contenido.
+	 *
+	 * @param \WP_Post $post      Contenido modificado.
+	 * @param bool     $site_wide Si un layout vivo renueva también la caché de todo el sitio.
+	 *
+	 * @return bool Si el contenido es un layout vivo del Theme Builder (afecta a todo el sitio).
+	 */
+	private function clear_divi( \WP_Post $post, bool $site_wide ): bool {
 		// Un layout del Theme Builder vivo (no la copia de trabajo, que no está en ninguna plantilla) se muestra en todas las
 		// páginas que su plantilla cubre: el CSS de cada una lleva su id en el nombre y sólo se renueva con la marca global
 		// (L4 (c)). `remove_static_resources` no hace nada, sin avisar, si el usuario no tiene `edit_posts` y no es cron.
@@ -170,6 +205,8 @@ final class Divi5Adapter implements BuilderAdapter {
 		}
 
 		clean_post_cache( $post->ID );
+
+		return $live_layout;
 	}
 
 	/**

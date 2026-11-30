@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace NexoDev\NexoMCP\Builders;
 
+use NexoDev\NexoMCP\Cache\BestEffortPurge;
 use NexoDev\NexoMCP\Support\PostLock;
 
 /**
@@ -1114,7 +1115,7 @@ final class DiviLibraryEditor {
 					$post = get_post( $page_id );
 
 					if ( $post instanceof \WP_Post ) {
-						( new Divi5Adapter() )->flush( $post );
+						( new Divi5Adapter() )->flush_divi_only( $post );
 						++$flushed;
 					}
 				} catch ( \Throwable $e ) {
@@ -1123,15 +1124,19 @@ final class DiviLibraryEditor {
 			}
 		}
 
+		// Un ítem global cambia todas las páginas que lo usan, también las que pasan del tope o no se pudieron listar: una
+		// sola purga global en vez de una por página.
+		BestEffortPurge::site();
+
 		$answer['cache_not_cleared'] = max( 0, $usage['count'] - $flushed );
 
 		$answer['affected_pages'] = self::shown( $usage );
 		$extra                    = array();
 
 		if ( $usage['unknown'] ) {
-			$extra[] = __( 'No se pudo comprobar qué páginas usan el ítem (la base falló): affected_pages puede estar incompleta y no se renovó la caché de ninguna.', 'nexo-mcp' );
+			$extra[] = __( 'No se pudo comprobar qué páginas usan el ítem (la base falló): affected_pages puede estar incompleta y no se renovó el CSS de Divi de ninguna (la caché de página del sitio sí se vació).', 'nexo-mcp' );
 		} elseif ( $answer['cache_not_cleared'] > 0 ) {
-			$extra[] = sprintf( /* translators: %d: páginas. */ __( 'No se renovó la caché de %d páginas afectadas (pasan del tope): se renovará sola o vacía la caché del sitio.', 'nexo-mcp' ), $answer['cache_not_cleared'] );
+			$extra[] = sprintf( /* translators: %d: páginas. */ __( 'No se renovó el CSS de Divi de %d páginas afectadas (pasan del tope): se regenerará solo al visitarlas (la caché de página del sitio sí se vació).', 'nexo-mcp' ), $answer['cache_not_cleared'] );
 		}
 
 		$answer['warnings'] = array_merge(
