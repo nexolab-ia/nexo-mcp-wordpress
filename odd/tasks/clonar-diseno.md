@@ -43,7 +43,7 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
 - [x] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker. Risk: none (sólo crea borradores nuevos; Elementor real se prueba en T6). Commit: 6ce16c1.
 - [x] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5). Risk: none (sólo borradores nuevos). Commit: cbd5d1b.
 - [x] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4). Risk: none (sólo borradores nuevos). Commit: 40a3f0c.
-- [ ] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: padre.
+- [x] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: worker (respaldo de contexto). Risk: none. Commit: dafc4f4, 5009a20.
 
 ## Log
 
@@ -96,3 +96,12 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   herramienta de estilos globales de bloques → `apply` vacío y nota hacia Editor del sitio › Estilos. RED no observado en
   ninguno (clases escritas antes que las pruebas). Juntos: 3279 pruebas OK, PHPCS y PHPStan limpios. Render real de
   Divi 5 y del editor de bloques pendiente para T6.
+- L9 (2026-11-30) Review `review-4dc5b10ec2c0bdd6` de T4/T5 aprobada; avisos corregidos en dafc4f4 (relleno y fondo de
+  una sección con columnas aplicados una sola vez en Gutenberg, RED 2≠1; pruebas reales del `edit_url` de Divi). T6 en
+  5009a20: README, readme.txt 1.16.0, `nexo-mcp.php` 1.16.0. Review `review-251b1e6552de9a35` aprobada (el aviso de `eval`
+  no aplica: la clase ya corre en procesos aparte). Suite 3282 OK, PHPCS y PHPStan limpios. Prueba en vivo aislada
+  (`nexo-mcp-clone`, 8094, bajada con `down -v`): Gutenberg con getbootstrap.com/pricing (6 secciones, 82 nodos, 1,6 s)
+  y wordpress.org (19 secciones, 99 nodos, 4 s): borradores, `parse_blocks` idéntico al re-serializar, `do_blocks` sin
+  avisos, 0 URL/host/marca/palabras del origen. Elementor 4.4.2 atómico: borradores 14 y 16, `_elementor_data` válido,
+  render sin avisos, sin URL de origen; propuesta con `update-kit-globals`. 127.0.0.1, 169.254.169.254, localhost:8094 y
+  `db` rechazados sin escribir. Divi 5: SKIP (comercial, no instalado).
