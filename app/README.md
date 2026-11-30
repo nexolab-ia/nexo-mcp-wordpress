@@ -825,7 +825,9 @@ Reglas que siempre se cumplen:
   de lectura y `clone-site-design` de escritura, con los mismos permisos que
   `get-design-system` y `create-elementor-page`; con «sólo lectura» la segunda
   se rechaza. Como la primera hace pedidos a URLs externas, con alcances por
-  conexión exige `mcp:builders`: no le alcanza `mcp:read`):
+  conexión exige `mcp:builders`: no le alcanza `mcp:read`. Un token emitido
+  con el sitio en «Solo revisar» no trae `mcp:builders`; hay que reconectar con
+  el perfil de edición para usarla):
   - `analyze-site-design` (`url`) lee una página pública y devuelve
     `{design, warnings, stats}`: el diseño neutro (versión 1, sin constructor)
     con secciones (header, hero, features, content, cta, testimonials, footer,

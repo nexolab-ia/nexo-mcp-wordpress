@@ -68,6 +68,7 @@ No. Su módulo sólo se habilita si WooCommerce está activo.
 
 = 1.16.0 =
 * Dos herramientas nuevas para clonar el diseño de una web: `analyze-site-design` (lectura) lee una URL pública y devuelve su diseño en un formato neutro, y `clone-site-design` (escritura) arma con ese diseño una página nueva en borrador con el constructor activo.
+* Como `analyze-site-design` hace pedidos a URLs externas, con alcances por conexión exige `mcp:builders` (no le alcanza `mcp:read`).
 * Sólo URL públicas, con protección SSRF: se aceptan `http` y `https`, se rechazan destinos que resuelvan a IP privada, reservada o de loopback (también tras cada redirección) y la lectura tiene tope de tiempo y de tamaño.
 * Una página por llamada, siempre en un borrador nuevo; nunca modifica páginas existentes.
 * Copia sólo el diseño (estructura, colores, tipografías, espacios): los textos y las imágenes son de relleno y nada del contenido de la web de origen llega a la página.
