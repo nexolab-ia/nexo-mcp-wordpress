@@ -177,6 +177,25 @@ final class DesignCloneToolTest extends NexoTestCase {
 		$this->assertNotTrue( $this->ability()['permission_callback']( $input ) );
 	}
 
+	public function test_con_alcances_por_conexion_exige_mcp_builders_y_no_basta_mcp_read(): void {
+		$input = array( 'url' => 'https://example.com/landing' );
+		\WP_Test_State::$caps['edit_pages'] = true;
+
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read' ) );
+		$this->assertNotTrue( $this->ability( array( 'enforce_connection_scopes' => true ) )['permission_callback']( $input ) );
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read', 'mcp:write' ) );
+		$this->assertNotTrue( $this->ability( array( 'enforce_connection_scopes' => true ) )['permission_callback']( $input ) );
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read', 'mcp:builder_attrs', 'mcp:builders:dynamic', 'mcp:builders:components' ) );
+		$this->assertNotTrue( $this->ability( array( 'enforce_connection_scopes' => true ) )['permission_callback']( $input ) );
+
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read', 'mcp:builders' ) );
+		$this->assertTrue( $this->ability( array( 'enforce_connection_scopes' => true ) )['permission_callback']( $input ) );
+		$this->assertTrue( $this->ability( array( 'enforce_connection_scopes' => true, 'read_only' => true ) )['permission_callback']( $input ) );
+
+		$this->connect_with_scopes( array( 'mcp:connect', 'mcp:read' ) );
+		$this->assertTrue( $this->ability( array( 'enforce_connection_scopes' => false ) )['permission_callback']( $input ), 'sin alcances por conexión rige como get-design-system' );
+	}
+
 	public function test_execute_returns_design_and_a_url_error_is_a_wp_error(): void {
 		\WP_Test_State::$caps['edit_pages'] = true;
 		$ability                            = $this->ability();

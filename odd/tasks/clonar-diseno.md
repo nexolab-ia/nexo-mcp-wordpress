@@ -41,9 +41,9 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
 - [x] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
   herramienta `analyze-site-design`. Ruta: worker. Risk: item 2 (nueva entrada de lectura saliente). Commit: 71edd0d, 71d51b7, 6111fe6, b367e7e.
 - [x] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker. Risk: none (sólo crea borradores nuevos; Elementor real se prueba en T6). Commit: 6ce16c1.
-- [ ] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5).
-- [ ] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4).
-- [ ] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: padre.
+- [x] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5). Risk: none (sólo borradores nuevos). Commit: cbd5d1b.
+- [x] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4). Risk: none (sólo borradores nuevos). Commit: 40a3f0c.
+- [x] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: worker (respaldo de contexto). Risk: none. Commit: dafc4f4, 5009a20.
 
 ## Log
 
@@ -89,3 +89,34 @@ Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partid
   `#` y S4 prohíbe los del origen); `e-image` sin adjunto (Elementor muestra su marcador); nodo rechazado → se omite su
   estilo o el nodo con aviso; tope de 200 elementos del validador; `columns` no se traduce. Assess: riesgo medio, review
   no debida. RED débil (clases inexistentes). Elementor probado con dobles; el real va en T6.
+- L8 (2026-11-30) T4 (cbd5d1b) y T5 (40a3f0c) en paralelo. Divi 5: vía `Divi5PageCreator`, columnas iguales hasta 6 (más →
+  6 con aviso), filas anidadas aplanadas dentro de una celda, botón sin `linkUrl`, imagen sin `src`, spacer = divider
+  oculto; propuesta con `set-divi-global-color` y `set-divi-typography`. Gutenberg: `serialize_blocks()` + `wp_insert_post`
+  en borrador, `core/group`/`columns`/`heading`/`paragraph`/`buttons`/`image` sin `src`/`separator`/`spacer`; no hay
+  herramienta de estilos globales de bloques → `apply` vacío y nota hacia Editor del sitio › Estilos. RED no observado en
+  ninguno (clases escritas antes que las pruebas). Juntos: 3279 pruebas OK, PHPCS y PHPStan limpios. Render real de
+  Divi 5 y del editor de bloques pendiente para T6.
+- L9 (2026-11-30) Review `review-4dc5b10ec2c0bdd6` de T4/T5 aprobada; avisos corregidos en dafc4f4 (relleno y fondo de
+  una sección con columnas aplicados una sola vez en Gutenberg, RED 2≠1; pruebas reales del `edit_url` de Divi). T6 en
+  5009a20: README, readme.txt 1.16.0, `nexo-mcp.php` 1.16.0. Review `review-251b1e6552de9a35` aprobada (el aviso de `eval`
+  no aplica: la clase ya corre en procesos aparte). Suite 3282 OK, PHPCS y PHPStan limpios. Prueba en vivo aislada
+  (`nexo-mcp-clone`, 8094, bajada con `down -v`): Gutenberg con getbootstrap.com/pricing (6 secciones, 82 nodos, 1,6 s)
+  y wordpress.org (19 secciones, 99 nodos, 4 s): borradores, `parse_blocks` idéntico al re-serializar, `do_blocks` sin
+  avisos, 0 URL/host/marca/palabras del origen. Elementor 4.4.2 atómico: borradores 14 y 16, `_elementor_data` válido,
+  render sin avisos, sin URL de origen; propuesta con `update-kit-globals`. 127.0.0.1, 169.254.169.254, localhost:8094 y
+  `db` rechazados sin escribir. Divi 5: SKIP (comercial, no instalado).
+- L10 (2026-11-30) Entrega. Respuestas: «4 PR encadenados (Recomendada)» y «Exigir mcp:builders (Recomendada)»: «Más
+  estricto: un token solo de lectura general no puede disparar pedidos salientes». `PermissionPolicy::
+  can_module_read_outbound` (d9a98cc, RED método inexistente → verde) y prueba a nivel herramienta con README/readme.txt.
+  Verificación independiente: 83 herramientas × 19 escenarios, sólo cambia `analyze-site-design` (connect+read → DENY,
+  +builders → ALLOW; sólo lectura no la bloquea). Aviso: un token emitido en «Solo revisar» no trae `mcp:builders`
+  (documentado). Suite 3284 OK.
+- L11 (2026-11-30) Pedido: «Corre la prueba en vivo» (Divi 5, antes SKIP). Contenedor local aislado `nexo-mcp-divi`
+  (8095, Divi 5.19.1, WP 6.9.4; Divi 5 necesita más de 128M: wp-cli con 1G y `WP_MEMORY_LIMIT` 512M). Verificación
+  independiente con `builder: divi5`: getbootstrap.com/pricing (2,2 s, 6 secciones, 79 nodos) y wordpress.org (5 s, 19
+  secciones, 135 nodos), 0 omitidos, 0 avisos; borradores `page` con `wp:divi/*` que el `BlockParser` de Divi acepta,
+  `get-page-structure` OK, render del servidor y vista previa 200 sin errores, constructor visual (`et_fb=1`) 200. Sin
+  URL, host, marca ni palabras del origen. Clonar no cambió ninguna opción global; las 3 llamadas propuestas a
+  `set-divi-global-color` funcionan (con `divi_design_tools_enabled`) y se deshicieron con `undo-divi-design-change`.
+  Otras páginas intactas; destinos privados rechazados sin crear borradores. No verificado: cómo se ve dentro del
+  constructor visual (requiere navegador) y `set-divi-typography` ejecutado.
