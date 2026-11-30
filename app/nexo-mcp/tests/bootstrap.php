@@ -146,7 +146,23 @@ final class WP_Test_State {
 	/** @var list<int> Contenidos cuya caché se limpió con `clean_post_cache()`. */
 	public static array $cleaned = array();
 
+	/** @var (callable(string, array<string, mixed>): mixed)|null Doble de la red: recibe URL y argumentos, devuelve la respuesta de `wp_safe_remote_get()`. */
+	public static $http_handler = null;
+
+	/** @var list<array{url: string, args: array<string, mixed>}> Peticiones HTTP salientes de `wp_safe_remote_get()`. */
+	public static array $http_requests = array();
+
+	/** @var list<string> Transportes HTTP que "existen" en el WordPress simulado. */
+	public static array $http_transports = array( 'curl', 'streams' );
+
+	/** Si es true, la petición usa sockets aunque haya curl (un plugin que cortocircuita el transporte). */
+	public static bool $http_force_streams = false;
+
 	public static function reset(): void {
+		self::$http_transports   = array( 'curl', 'streams' );
+		self::$http_force_streams = false;
+		self::$http_handler     = null;
+		self::$http_requests    = array();
 		self::$cache_posts      = false;
 		self::$json_fail_in     = '';
 		self::$fail_update_post = false;
@@ -553,6 +569,39 @@ function rest_sanitize_boolean( $value ) {
 	}
 	return (bool) $value;
 }
+// HTTP saliente: sin red; la prueba fija `WP_Test_State::$http_handler` (equivale a `pre_http_request`).
+if ( ! function_exists( 'wp_safe_remote_get' ) ) {
+	function wp_safe_remote_get( $url, $args = array() ) {
+
+		// Transporte como `WP_Http::request()` de WordPress 6.9: Requests usa curl si existe y, si no, sockets
+		// (la petición sale igual, sin la acción `http_api_curl`). El filtro `http_api_transports` ya no se consulta.
+		$chosen = ( WP_Test_State::$http_force_streams || ! in_array( 'curl', WP_Test_State::$http_transports, true ) ) ? 'streams' : 'curl';
+		if ( 'curl' === $chosen ) {
+			$handle = new stdClass();
+			foreach ( WP_Test_State::$actions['http_api_curl'] ?? array() as $callback ) {
+				call_user_func( $callback, $handle, (array) $args, (string) $url );
+			}
+		}
+		// Sólo cuenta como enviada la petición que supera los ganchos previos (`http_api_curl` puede abortarla).
+		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
+		if ( null === WP_Test_State::$http_handler ) {
+			return new WP_Error( 'http_request_failed', 'Sin red en las pruebas.' );
+		}
+		return call_user_func( WP_Test_State::$http_handler, (string) $url, (array) $args );
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+	function wp_remote_retrieve_response_code( $response ) { return is_array( $response ) ? ( $response['response']['code'] ?? '' ) : ''; }
+	function wp_remote_retrieve_body( $response ) { return is_array( $response ) ? (string) ( $response['body'] ?? '' ) : ''; }
+	function wp_remote_retrieve_header( $response, $header ) {
+		foreach ( is_array( $response ) ? ( $response['headers'] ?? array() ) : array() as $name => $value ) {
+			if ( 0 === strcasecmp( (string) $name, (string) $header ) ) {
+				return $value;
+			}
+		}
+		return '';
+	}
+}
 function is_wp_error( $thing ): bool { return $thing instanceof WP_Error; }
 function apply_filters( $hook, $value, ...$args ) { return array_key_exists( $hook, WP_Test_State::$filters ) ? WP_Test_State::$filters[ $hook ] : $value; }
 function do_action( $hook, ...$args ): void {}
@@ -573,6 +622,26 @@ function wp_schedule_event( $timestamp, $recurrence, $hook, $args = array() ): b
 function wp_unschedule_event( $timestamp, $hook, $args = array() ): bool {
 	unset( WP_Test_State::$cron[ $hook ] );
 	return true;
+}
+function remove_action( $hook, $callback, $priority = 10 ): bool {
+	$list = WP_Test_State::$actions[ (string) $hook ] ?? array();
+	$key  = array_search( $callback, $list, true );
+	if ( false === $key ) {
+		return false;
+	}
+	unset( WP_Test_State::$actions[ (string) $hook ][ $key ] );
+	WP_Test_State::$actions[ (string) $hook ] = array_values( WP_Test_State::$actions[ (string) $hook ] );
+	return true;
+}
+function remove_filter( $hook, $callback, $priority = 10 ): bool {
+	foreach ( WP_Test_State::$hooks as $i => $registered ) {
+		if ( $registered[0] === $hook && $registered[1] === $callback ) {
+			unset( WP_Test_State::$hooks[ $i ] );
+			WP_Test_State::$hooks = array_values( WP_Test_State::$hooks );
+			return true;
+		}
+	}
+	return false;
 }
 function add_filter( $hook, $callback, $priority = 10, $accepted_args = 1 ): bool {
 	WP_Test_State::$hooks[] = array( $hook, $callback, $priority, $accepted_args );

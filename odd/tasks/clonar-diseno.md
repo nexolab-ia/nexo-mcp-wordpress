@@ -1,0 +1,71 @@
+# Clonar el diseño de una web y adaptarlo al constructor activo
+
+Dos herramientas MCP: una analiza una URL pública y la convierte en un diseño neutro (sin constructor); otra arma con
+ese diseño una página nueva en borrador con el constructor activo del sitio y propone sus colores y fuentes globales.
+Rama `feat/clonar-diseno` desde `origin/main` (42d720f, v1.15.1). Mapa de partida: exploración del 2026-11-30 (L2).
+
+## Specs
+
+- S1. Pedido del usuario: «Necesito unsa opcion que permita realizar un clonaje de web del diseño como tal pero que se
+  adapte al contructor que se esta utilizando».
+- S2. Origen. Decisión: «URL de una web pública (Recomendada)»: «El plugin lee el HTML y el CSS de la URL, con
+  protección SSRF, y lo convierte en el diseño neutro». La lectura sólo acepta `http`/`https`, rechaza destinos que
+  resuelvan a IP privada, reservada o de loopback (también tras cada redirección, con tope de redirecciones), y tiene
+  tope de tiempo y de tamaño (HTML y cada hoja de estilos enlazada). Un rechazo devuelve un error claro y no escribe nada.
+- S3. Alcance. Decisión: «Una página por vez (Recomendada)»: «Cada llamada clona una URL en una página nueva en borrador.
+  Es lo más acotado y revisable». Nunca modifica páginas existentes; la página nueva queda en `draft`.
+- S4. Contenido. Decisión: «Solo diseño, contenido de ejemplo (Recomendada)»: «Respeta la estructura y los estilos,
+  pero pone textos de relleno e imágenes de ejemplo. Sin problemas de derechos». Ningún texto, imagen, logo ni enlace de
+  la web de origen llega a la página creada ni al diseño neutro (los textos se reemplazan por relleno de longitud
+  parecida; las imágenes por un marcador sin URL de origen).
+- S5. Estilos globales. Decisión: «Proponerlos, aplicar con confirmación (Recomendada)»: «La página usa estilos locales y
+  el clonado devuelve una propuesta de colores y fuentes globales que se aplica con las herramientas de diseño global
+  existentes». El clonado no toca ningún ajuste global; devuelve la propuesta con las llamadas listas para las
+  herramientas existentes del constructor (Elementor: `update-kit-globals`; Divi 5: `set-divi-global-color` /
+  `set-divi-typography`), que sólo se ejecutan si el usuario lo confirma.
+- S6. Constructores. «que se adapte al contructor que se esta utilizando»: se resuelve el constructor activo con
+  `BuilderRegistry::active_slugs()` y se arma con su formato: Elementor 4 atómico (`ElementorPageCreator`), Divi 5
+  (`Divi5PageCreator`), Gutenberg (bloques del núcleo). Sin ninguno de esos disponibles (p. ej. Elementor sólo v3, Divi
+  4, WPBakery, Flatsome) responde un error que nombra el constructor detectado y que no está soportado, sin escribir.
+  Si hay más de uno activo, quien llama puede elegir con un parámetro `builder`; sin él, se usa el orden Elementor 4,
+  Divi 5, Gutenberg.
+- S7. Herramientas: `analyze-site-design` (lectura; devuelve el diseño neutro) y `clone-site-design` (escritura; analiza
+  o recibe un diseño neutro y crea el borrador). Siguen el registro de `ExtendedAbilityRegistrar` (ABILITIES, permisos
+  de módulo y sólo lectura, auditoría). Pruebas PHPUnit con RED primero por regla, docs (README, readme.txt) y versión
+  1.16.0.
+
+## Tasks
+
+- [x] T1 (S2) Lector seguro de URL (`src/DesignClone/SafeFetcher.php`): esquemas, IP pública por DNS en cada salto,
+  redirecciones, tiempo, tamaño, tipo de contenido. Ruta: worker. Risk: item 2 (seguridad, SSRF). Commit: dc935b1, 7c2c5e4, 60d6215, 1977440.
+- [ ] T2 (S4, S7) Diseño neutro: esquema, analizador HTML/CSS con DOMDocument, relleno de contenido, paleta y fuentes;
+  herramienta `analyze-site-design`. Ruta: worker. Risk: none salvo lo que herede de T1.
+- [ ] T3 (S3, S5, S6, S7) `clone-site-design` + traductor a Elementor 4 + propuesta de estilos globales. Ruta: worker.
+- [ ] T4 (S6) Traductor a Divi 5. Ruta: worker (en paralelo con T5).
+- [ ] T5 (S6) Traductor a Gutenberg. Ruta: worker (en paralelo con T4).
+- [ ] T6 (S7) Docs, versión 1.16.0, suite completa y prueba en vivo contra una URL real. Ruta: padre.
+
+## Log
+
+- L1 (2026-11-30) Pedido verbatim: «Necesito unsa opcion que permita realizar un clonaje de web del diseño como tal pero
+  que se adapte al contructor que se esta utilizando». Respuestas: (1) «URL de una web pública (Recomendada)»; (2) «Una
+  página por vez (Recomendada)»; (3) «Solo diseño, contenido de ejemplo (Recomendada)»; (4) «Proponerlos, aplicar con
+  confirmación (Recomendada)». Antes: «Ya puedo utlizar el plugin en produccion».
+- L2 (2026-11-30) Exploración: herramientas en `ExtendedAbilityRegistrar::ABILITIES` (`:39-121`) y `ability()` (`:3151`),
+  catálogo probado en `tests/AbilityCatalogTest.php:27-40`; constructores activos en `BuilderRegistry::active_slugs()`
+  (`:100-130`); Elementor 4 `create-elementor-page` (`:737`, nodos e-flexbox/e-div-block/e-heading/e-paragraph/e-button/
+  e-image/e-divider, `ElementorTreeValidator`), sin creador v3; Divi 5 `create-divi-page` (`:871`,
+  `Divi5PageCreator::create` `:115`, `DiviTreeValidator`); Gutenberg `create-page` (`AbilityRegistrar.php:32`).
+  Diseño global: `update-kit-globals` (`:727`), `set-divi-global-color` (`:375`), `set-divi-typography`. HTTP saliente
+  sólo con `wp_safe_remote_*` (`ClientRegistry.php:108`); `LocalEnvironment::is_private_ip` (`:57-115`) reutilizable. No
+  hay DOMDocument ni parser de CSS en `src/`; `composer.json` sólo exige `ext-json`.
+- L3 (2026-11-30) T1 (worker). Verificación independiente: sin bypass de parseo ni de redirecciones; encontró DNS
+  rebinding (WordPress revalida con otra resolución y no bloquea 169.254/16 ni 100.64/10). Corregido fijando la IP
+  validada con `CURLOPT_RESOLVE` por salto (7c2c5e4, comprobado con curl real: el servidor interno no recibe nada) y
+  negándose sin pedir nada si no hay curl (60d6215; en WP 6.9 `http_api_transports` no se consulta). Más rangos bloqueados
+  (6to4, Teredo, 64:ff9b:1::/48, fec0::/10, 192.88.99.0/24) y `%`/`\` rechazados. 35 pruebas; suite 3149 OK. Residuales
+  documentados: proxy de WordPress, plugin que corta con `pre_http_request`, IP literales sin anclar (no hay DNS).
+- L4 (2026-11-30) Review nativa `review-c999272fb9202a31` de T1 (a2a0829..a192640): aprobada con avisos. Corregidos en
+  1977440: si el anclaje falla el pedido no sale (`PinFailure`), se anclan todas las IP validadas (y el host con y sin punto
+  final), tope total de 20 s por lectura (`nexo_mcp_clone_timeout`), URL recortada y espacios del `Location`
+  codificados, pruebas del resolvedor y de curl por defecto. 43 pruebas; suite 3157 OK.
