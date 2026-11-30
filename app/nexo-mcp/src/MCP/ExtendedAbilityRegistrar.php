@@ -22,6 +22,7 @@ use NexoDev\NexoMCP\Builders\DiviDesignStore;
 use NexoDev\NexoMCP\Builders\DiviPresetOperations;
 use NexoDev\NexoMCP\Builders\DiviThemeBuilderSchema;
 use NexoDev\NexoMCP\Builders\ElementorTreeValidator;
+use NexoDev\NexoMCP\DesignClone\SiteDesignReader;
 use NexoDev\NexoMCP\Fields\FieldGateway;
 use NexoDev\NexoMCP\Support\Settings;
 use NexoDev\NexoMCP\WooCommerce\ProductGateway;
@@ -68,6 +69,7 @@ final class ExtendedAbilityRegistrar {
 		'nexo-mcp/delete-product',
 		'nexo-mcp/get-page-structure',
 		'nexo-mcp/get-design-system',
+		'nexo-mcp/analyze-site-design',
 		'nexo-mcp/undo-design-system-change',
 		'nexo-mcp/create-global-class',
 		'nexo-mcp/update-global-class',
@@ -161,6 +163,13 @@ final class ExtendedAbilityRegistrar {
 	private FieldGateway $fields;
 
 	/**
+	 * Lector de diseño de sitios (analyze-site-design).
+	 *
+	 * @var SiteDesignReader
+	 */
+	private ?SiteDesignReader $design_reader;
+
+	/**
 	 * SEO.
 	 *
 	 * @var SeoGateway
@@ -205,16 +214,17 @@ final class ExtendedAbilityRegistrar {
 	/**
 	 * Construye el registro.
 	 *
-	 * @param Settings            $settings    Configuración.
-	 * @param PermissionPolicy    $policy      Política.
-	 * @param ToolExecutor        $executor    Ejecutor auditado.
-	 * @param ContentAdminGateway $content     Contenido avanzado.
-	 * @param SeoGateway          $seo         SEO.
-	 * @param AppearanceGateway   $appearance  Apariencia.
-	 * @param MaintenanceGateway  $maintenance Mantenimiento.
-	 * @param ProductGateway      $products    WooCommerce.
-	 * @param BuilderGateway|null $builders    Constructores visuales.
-	 * @param FieldGateway|null   $fields      Campos personalizados.
+	 * @param Settings              $settings    Configuración.
+	 * @param PermissionPolicy      $policy      Política.
+	 * @param ToolExecutor          $executor    Ejecutor auditado.
+	 * @param ContentAdminGateway   $content     Contenido avanzado.
+	 * @param SeoGateway            $seo         SEO.
+	 * @param AppearanceGateway     $appearance  Apariencia.
+	 * @param MaintenanceGateway    $maintenance Mantenimiento.
+	 * @param ProductGateway        $products    WooCommerce.
+	 * @param BuilderGateway|null   $builders    Constructores visuales.
+	 * @param FieldGateway|null     $fields      Campos personalizados.
+	 * @param SiteDesignReader|null $design_reader Lector de diseño de sitios.
 	 */
 	public function __construct(
 		Settings $settings,
@@ -226,19 +236,21 @@ final class ExtendedAbilityRegistrar {
 		MaintenanceGateway $maintenance,
 		ProductGateway $products,
 		?BuilderGateway $builders = null,
-		?FieldGateway $fields = null
+		?FieldGateway $fields = null,
+		?SiteDesignReader $design_reader = null
 	) {
-		$this->settings    = $settings;
-		$this->policy      = $policy;
-		$this->executor    = $executor;
-		$this->content     = $content;
-		$this->seo         = $seo;
-		$this->appearance  = $appearance;
-		$this->maintenance = $maintenance;
-		$this->products    = $products;
-		$this->builders    = $builders ?? new BuilderGateway( null, null, $settings );
-		$this->fields      = $fields ?? new FieldGateway();
-		$this->explainer   = new DenialExplainer( $settings );
+		$this->settings      = $settings;
+		$this->policy        = $policy;
+		$this->executor      = $executor;
+		$this->content       = $content;
+		$this->seo           = $seo;
+		$this->appearance    = $appearance;
+		$this->maintenance   = $maintenance;
+		$this->products      = $products;
+		$this->builders      = $builders ?? new BuilderGateway( null, null, $settings );
+		$this->fields        = $fields ?? new FieldGateway();
+		$this->design_reader = $design_reader;
+		$this->explainer     = new DenialExplainer( $settings );
 	}
 
 	/**
@@ -323,6 +335,27 @@ final class ExtendedAbilityRegistrar {
 			'read',
 			$this->empty_schema(),
 			fn() => $this->builders->get_design_system(),
+			fn() => $this->module_read( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
+		);
+		$this->ability(
+			'analyze-site-design',
+			'Analizar el diseño de una web',
+			'Lee una URL pública (sólo http/https; rechaza destinos que resuelvan a IP privada, reservada o de loopback, también tras cada redirección) y la convierte en un diseño neutro, sin constructor: secciones (header, hero, features, content, cta, testimonials, footer, generic) con sus nodos (heading, text, button, image, container, divider, spacer), estilos en px y hex, y los tokens de color y fuente derivados. SOLO DISEÑO: los textos son relleno «Lorem ipsum…» de longitud parecida y las imágenes son marcadores (alt «Imagen de ejemplo»); ningún texto, enlace, imagen ni logo del sitio de origen sale en la respuesta, salvo source.url (host y ruta). Lee el HTML (hasta 2 MB) y hasta 5 hojas de estilos enlazadas (hasta 512 KB cada una; una que falla se omite y queda en warnings [{source, message}]). Devuelve {design, warnings, stats}. No escribe nada ni toca ningún ajuste del sitio. Errores: nexo_mcp_clone_url_invalid, nexo_mcp_clone_url_private, nexo_mcp_clone_too_many_redirects, nexo_mcp_clone_http_error, nexo_mcp_clone_content_type, nexo_mcp_clone_too_large, nexo_mcp_clone_timeout, nexo_mcp_clone_fetch_failed, nexo_mcp_clone_not_pinned, nexo_mcp_clone_dom_unavailable (falta la extensión dom de PHP) y nexo_mcp_clone_no_content.',
+			'read',
+			array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'url' => array(
+						'type'        => 'string',
+						'minLength'   => 1,
+						'maxLength'   => 2048,
+						'description' => 'URL absoluta http o https de la página pública a analizar.',
+					),
+				),
+				'required'             => array( 'url' ),
+				'additionalProperties' => false,
+			),
+			fn( array $input ) => $this->design_reader()->read( is_string( $input['url'] ?? null ) ? $input['url'] : '' ),
 			fn() => $this->module_read( 'builders_tools_enabled', Capabilities::BUILDERS, 'edit_pages' )
 		);
 		$this->ability(
@@ -3243,6 +3276,17 @@ final class ExtendedAbilityRegistrar {
 				),
 			)
 		);
+	}
+
+	/**
+	 * Lector de diseño de sitios; se crea al usarse para no cargar sus clases en cada registro.
+	 */
+	private function design_reader(): SiteDesignReader {
+		if ( null === $this->design_reader ) {
+			$this->design_reader = new SiteDesignReader();
+		}
+
+		return $this->design_reader;
 	}
 
 	/**

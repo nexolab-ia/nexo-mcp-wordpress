@@ -159,6 +159,10 @@ final class WP_Test_State {
 	public static bool $http_force_streams = false;
 
 	public static function reset(): void {
+		// Las herramientas registran cierres que capturan `$this` (ciclos): sin esto se acumulan hasta el umbral del GC
+		// y empujan el pico de memoria de la suite completa al límite de 128 MB.
+		gc_collect_cycles();
+		gc_mem_caches();
 		self::$http_transports   = array( 'curl', 'streams' );
 		self::$http_force_streams = false;
 		self::$http_handler     = null;
