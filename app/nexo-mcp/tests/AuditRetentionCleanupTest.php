@@ -106,6 +106,47 @@ final class AuditRetentionCleanupTest extends NexoTestCase {
 		$this->assertSame( array( 'live' ), array_keys( \WP_Test_State::$rate_expires ) );
 	}
 
+	public function test_a_failed_delete_is_logged_as_an_error_and_the_other_table_is_still_cleaned(): void {
+		$real            = $GLOBALS['wpdb'];
+		$GLOBALS['wpdb'] = new class() extends \WPDB_Test_Double {
+			/** @var string */
+			public $last_error = 'Lock wait timeout exceeded';
+
+			public function query( $sql ) {
+				if ( str_contains( (string) $sql, 'nexo_mcp_audit_log' ) ) {
+					return false;
+				}
+
+				return parent::query( $sql );
+			}
+		};
+
+		try {
+			\WP_Test_State::$audit        = array( array( 'tool' => 'old', 'occurred_at' => $this->at( 200 ) ) );
+			\WP_Test_State::$rate_hits    = array( 'expired' => 3 );
+			\WP_Test_State::$rate_expires = array( 'expired' => gmdate( 'Y-m-d H:i:s', time() - 60 ) );
+
+			DataRetention::run();
+		} finally {
+			$GLOBALS['wpdb'] = $real;
+		}
+
+		$this->assertSame( array( 'old', 'data-cleanup' ), $this->audit_tools() );
+		$logged = \WP_Test_State::$audit[1];
+		$this->assertSame( 'error', $logged['status'] );
+		$this->assertStringContainsString( 'nexo_mcp_audit_log', (string) $logged['parameter_summary'] );
+		$this->assertStringContainsString( 'Lock wait timeout exceeded', (string) $logged['result_summary'] );
+		$this->assertSame( array(), \WP_Test_State::$rate_hits, 'la tabla de límites se limpia igual' );
+	}
+
+	public function test_a_successful_cleanup_logs_nothing(): void {
+		\WP_Test_State::$audit = array( array( 'tool' => 'new', 'occurred_at' => $this->at( 1 ) ) );
+
+		DataRetention::run();
+
+		$this->assertSame( array( 'new' ), $this->audit_tools() );
+	}
+
 	public function test_register_schedules_daily_event_once_and_callback_runs_cleanup(): void {
 		$retention = new DataRetention();
 		$retention->register();

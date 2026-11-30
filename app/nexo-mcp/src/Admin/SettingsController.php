@@ -106,15 +106,16 @@ final class SettingsController {
 		// el campo, para que apagar el túnel no dependa de acordarse de vaciarlo.
 		$sanitized['proxy_resource'] = empty( $input['proxy_enabled'] ) ? '' : $alias;
 
-		if ( '' !== trim( $escrito ) && '' === $alias && ! empty( $input['proxy_enabled'] ) ) {
+		$proxy_error = '' !== trim( $escrito ) && '' === $alias && ! empty( $input['proxy_enabled'] );
+
+		// Se avisan todos los campos inválidos a la vez: avisar sólo el primero obliga a guardar dos veces para ver el otro.
+		if ( $proxy_error ) {
 			add_settings_error(
 				Settings::OPTION_NAME,
 				'nexo_mcp_invalid_proxy_resource',
 				__( 'La dirección del túnel o proxy no es válida y no se guardó. Debe ser una dirección HTTPS completa, sin parámetros y sin usuario ni contraseña.', 'nexo-mcp' ),
 				'error'
 			);
-
-			return $sanitized;
 		}
 
 		if ( $retention_error ) {
@@ -124,7 +125,9 @@ final class SettingsController {
 				__( 'Los días de retención del historial deben ser un número entero entre 7 y 3650. No se cambió ese valor.', 'nexo-mcp' ),
 				'error'
 			);
+		}
 
+		if ( $proxy_error || $retention_error ) {
 			return $sanitized;
 		}
 

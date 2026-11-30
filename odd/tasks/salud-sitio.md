@@ -66,3 +66,10 @@ y las escrituras de Divi no avisan a los plugins de caché de página. Rama `fea
   `BestEffortPurge` registra). Pendientes conocidos, fuera de esta entrega: esos dos avisos, que con proxy y retención
   inválidos a la vez sólo se muestra el error del proxy, y pruebas contra MySQL real y plugins de caché reales.
   Versión 1.15.0 y docs (`app/README.md`, `readme.txt`).
+- L4 (2026-11-30) Pedido: «Continuemos con lo pendiente». Respuestas: «Base de #53 a main, mergear ambos y release
+  (Recomendada)», «Cerrarlos en un PR chico 1.15.1 (Recomendada)», «Sí, mergearlo» (#55). #53, #54 y #55 mergeados a
+  `main` (a191c51, 8ca3ef6, 0f53905). Avisos cerrados en `fix/salud-avisos` (1.15.1), RED 5 fallas → verde: marca
+  `Cache\PurgesPageCache` en `DiviAdapter`/`Divi5Adapter`, y `WorkingCopy::merge` no repite la purga si el adaptador la
+  hizo (R3-001); `DataRetention` registra un DELETE fallido como `data-cleanup` error y sigue con la otra tabla, y
+  `BestEffortPurge` registra la excepción como `cache-purge` error (R4); Sistema avisa a la vez el proxy y la retención
+  inválidos. Suite 3114 OK (2 deprecaciones previas, también en la base), PHPCS y PHPStan limpios.

@@ -84,6 +84,20 @@ final class DiviCachePurgeTest extends NexoTestCase implements DiviLibraryIds {
 		$this->assertSame( array(), \WP_Layout_Stub_State::$cache_calls, 'no renueva el CSS de todo el sitio, como antes' );
 	}
 
+	public function test_merging_a_divi_working_copy_purges_the_original_page_once(): void {
+		$settings = new \NexoDev\NexoMCP\Support\Settings();
+		\update_option( \NexoDev\NexoMCP\Support\Settings::OPTION_NAME, array( 'read_only' => false ) );
+		// La copia parte de la versión actual del original: no está vencida.
+		\WP_Test_State::$posts[ self::PAGE ]->post_modified_gmt = '2026-01-01 00:00:00';
+		update_post_meta( 110, WorkingCopy::META_BASE, '2026-01-01 00:00:00' );
+		\WP_Test_State::$posts[110]->post_content = '<!-- wp:divi/placeholder --><!-- /wp:divi/placeholder -->';
+
+		$result = ( new WorkingCopy( $settings ) )->merge( \WP_Test_State::$posts[110] );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array( array( 'post', self::PAGE ) ), $this->purges(), 'el adaptador de Divi ya purga la página: la fusión no la purga otra vez' );
+	}
+
 	public function test_divi4_flush_purges_only_that_page(): void {
 		( new DiviAdapter() )->flush( \WP_Test_State::$posts[ self::PAGE ] );
 

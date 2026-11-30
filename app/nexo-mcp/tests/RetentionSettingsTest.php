@@ -96,6 +96,22 @@ final class RetentionSettingsTest extends NexoTestCase {
 		$this->assertSame( array( 'audit_retention_days' => 45 ), \get_option( Settings::OPTION_NAME ), 'sanitize no escribe la opción.' );
 	}
 
+	public function test_invalid_proxy_and_invalid_retention_show_both_errors(): void {
+		\update_option( Settings::OPTION_NAME, array( 'audit_retention_days' => 45 ) );
+
+		$result = $this->sanitize(
+			array(
+				'audit_retention_days' => '3',
+				'proxy_enabled'        => '1',
+				'proxy_resource'       => 'http://no-es-https',
+			)
+		);
+
+		$this->assertSame( 45, $result['audit_retention_days'] );
+		$this->assertSame( '', $result['proxy_resource'] );
+		$this->assertSame( array( 'nexo_mcp_invalid_proxy_resource', 'nexo_mcp_invalid_retention_days' ), $this->error_codes() );
+	}
+
 	public function test_invalid_retention_without_stored_value_falls_back_to_90(): void {
 		$result = $this->sanitize( array( 'audit_retention_days' => 'abc' ) );
 
