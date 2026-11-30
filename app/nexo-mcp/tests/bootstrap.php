@@ -146,7 +146,15 @@ final class WP_Test_State {
 	/** @var list<int> Contenidos cuya caché se limpió con `clean_post_cache()`. */
 	public static array $cleaned = array();
 
+	/** @var (callable(string, array<string, mixed>): mixed)|null Doble de la red: recibe URL y argumentos, devuelve la respuesta de `wp_safe_remote_get()`. */
+	public static $http_handler = null;
+
+	/** @var list<array{url: string, args: array<string, mixed>}> Peticiones HTTP salientes de `wp_safe_remote_get()`. */
+	public static array $http_requests = array();
+
 	public static function reset(): void {
+		self::$http_handler     = null;
+		self::$http_requests    = array();
 		self::$cache_posts      = false;
 		self::$json_fail_in     = '';
 		self::$fail_update_post = false;
@@ -552,6 +560,28 @@ function rest_sanitize_boolean( $value ) {
 		}
 	}
 	return (bool) $value;
+}
+// HTTP saliente: sin red; la prueba fija `WP_Test_State::$http_handler` (equivale a `pre_http_request`).
+if ( ! function_exists( 'wp_safe_remote_get' ) ) {
+	function wp_safe_remote_get( $url, $args = array() ) {
+		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
+		if ( null === WP_Test_State::$http_handler ) {
+			return new WP_Error( 'http_request_failed', 'Sin red en las pruebas.' );
+		}
+		return call_user_func( WP_Test_State::$http_handler, (string) $url, (array) $args );
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+	function wp_remote_retrieve_response_code( $response ) { return is_array( $response ) ? ( $response['response']['code'] ?? '' ) : ''; }
+	function wp_remote_retrieve_body( $response ) { return is_array( $response ) ? (string) ( $response['body'] ?? '' ) : ''; }
+	function wp_remote_retrieve_header( $response, $header ) {
+		foreach ( is_array( $response ) ? ( $response['headers'] ?? array() ) : array() as $name => $value ) {
+			if ( 0 === strcasecmp( (string) $name, (string) $header ) ) {
+				return $value;
+			}
+		}
+		return '';
+	}
 }
 function is_wp_error( $thing ): bool { return $thing instanceof WP_Error; }
 function apply_filters( $hook, $value, ...$args ) { return array_key_exists( $hook, WP_Test_State::$filters ) ? WP_Test_State::$filters[ $hook ] : $value; }
