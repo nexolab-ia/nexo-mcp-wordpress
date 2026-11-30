@@ -572,7 +572,6 @@ function rest_sanitize_boolean( $value ) {
 // HTTP saliente: sin red; la prueba fija `WP_Test_State::$http_handler` (equivale a `pre_http_request`).
 if ( ! function_exists( 'wp_safe_remote_get' ) ) {
 	function wp_safe_remote_get( $url, $args = array() ) {
-		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
 
 		// Transporte como `WP_Http::request()` de WordPress 6.9: Requests usa curl si existe y, si no, sockets
 		// (la petición sale igual, sin la acción `http_api_curl`). El filtro `http_api_transports` ya no se consulta.
@@ -583,6 +582,8 @@ if ( ! function_exists( 'wp_safe_remote_get' ) ) {
 				call_user_func( $callback, $handle, (array) $args, (string) $url );
 			}
 		}
+		// Sólo cuenta como enviada la petición que supera los ganchos previos (`http_api_curl` puede abortarla).
+		WP_Test_State::$http_requests[] = array( 'url' => (string) $url, 'args' => (array) $args );
 		if ( null === WP_Test_State::$http_handler ) {
 			return new WP_Error( 'http_request_failed', 'Sin red en las pruebas.' );
 		}

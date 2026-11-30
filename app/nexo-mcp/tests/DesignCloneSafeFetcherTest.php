@@ -33,14 +33,21 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 	/** Disponibilidad de curl que ve el lector (el transporte real depende del PHP del servidor). */
 	private bool $curl_available = true;
 
+	/** Resultado de `curl_setopt()` que ve el lector. */
+	private bool $setopt_result = true;
+
+	/** Reloj inyectado (segundos); null = el real. */
+	private ?\Closure $clock = null;
+
 	private function fetcher(): SafeFetcher {
 		return new SafeFetcher(
 			fn( string $host ): array => $this->dns[ $host ] ?? array(),
 			function ( $handle, int $option, $value ): bool {
 				$this->curl_options[] = array( $option, $value );
-				return true;
+				return $this->setopt_result;
 			},
-			fn(): bool => $this->curl_available
+			fn(): bool => $this->curl_available,
+			$this->clock
 		);
 	}
 
@@ -285,7 +292,7 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 
 	// ---------------------------------------------------------------- Fijado de la conexión (DNS rebinding)
 
-	public function test_connection_is_pinned_to_the_validated_ip_on_every_hop(): void {
+	public function test_connection_is_pinned_to_all_validated_ips_on_every_hop(): void {
 		$this->dns['example.com']     = array( '93.184.216.34', '8.8.4.4' );
 		\WP_Test_State::$http_handler = function ( string $url ): array {
 			if ( 'https://example.com/' === $url ) {
@@ -298,7 +305,7 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 
 		$this->assertIsArray( $result );
 		$this->assertSame(
-			array( array( 'example.com:443:93.184.216.34' ), array( 'cdn.example.org:8080:8.8.8.8' ) ),
+			array( array( 'example.com:443:93.184.216.34,8.8.4.4' ), array( 'cdn.example.org:8080:8.8.8.8' ) ),
 			$this->pins()
 		);
 	}
@@ -460,5 +467,102 @@ final class DesignCloneSafeFetcherTest extends NexoTestCase {
 
 		$this->assert_error( $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_too_many_redirects' );
 		$this->assertCount( 4, $this->requested() );
+	}
+
+	// ------------------------------------------------------------------------- Tercera ronda
+
+	public function test_pin_entry_lists_every_validated_ip_with_ipv6_bracketed(): void {
+		$this->dns['example.com']     = array( '93.184.216.34', '2606:4700::1111', '93.184.216.34', '8.8.4.4' );
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertSame( array( array( 'example.com:443:93.184.216.34,[2606:4700::1111],8.8.4.4' ) ), $this->pins() );
+	}
+
+	public function test_failed_pin_aborts_before_sending(): void {
+		$this->setopt_result = false;
+		$calls               = 0;
+		\WP_Test_State::$http_handler = function () use ( &$calls ): array {
+			++$calls;
+			return $this->ok();
+		};
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assert_error( $result, 'nexo_mcp_clone_not_pinned' );
+		$this->assertSame( 0, $calls );
+		$this->assertSame( array(), $this->requested() );
+		$this->assertSame( array(), \WP_Test_State::$actions['http_api_curl'] ?? array() );
+	}
+
+	public function test_trailing_dot_host_pins_both_spellings(): void {
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$result = $this->fetcher()->fetch( 'https://example.com./', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array( array( 'example.com.:443:93.184.216.34', 'example.com:443:93.184.216.34' ) ), $this->pins() );
+	}
+
+	public function test_overall_deadline_is_shared_across_hops(): void {
+		$now         = 1000.0;
+		$this->clock = static function () use ( &$now ): float {
+			return $now;
+		};
+		\WP_Test_State::$http_handler = function ( string $url ) use ( &$now ): array {
+			$now += 9;
+			return $this->ok( array( 'headers' => array( 'location' => $url . 'x' ), 'response' => array( 'code' => 302 ) ) );
+		};
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assert_error( $result, 'nexo_mcp_clone_timeout' );
+		$this->assertCount( 3, $this->requested() );
+		$timeouts = array_map( static fn( array $r ): float => (float) $r['args']['timeout'], \WP_Test_State::$http_requests );
+		$this->assertEqualsWithDelta( array( 8.0, 8.0, 2.0 ), $timeouts, 0.001 );
+	}
+
+	public function test_surrounding_whitespace_of_the_url_is_trimmed_but_inner_control_chars_are_not(): void {
+		\WP_Test_State::$http_handler = fn(): array => $this->ok();
+
+		$result = $this->fetcher()->fetch( "  \thttps://example.com/p\n ", 1000, SafeFetcher::KIND_HTML );
+		$this->assertIsArray( $result );
+		$this->assertSame( 'https://example.com/p', $result['final_url'] );
+
+		\WP_Test_State::$http_requests = array();
+		$this->assert_error( $this->fetcher()->fetch( "https://exa\tmple.com/", 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_invalid' );
+		$this->assert_error( $this->fetcher()->fetch( "https://example.com/a\nb", 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_invalid' );
+		$this->assertSame( array(), $this->requested() );
+	}
+
+	public function test_spaces_in_redirect_location_are_percent_encoded(): void {
+		\WP_Test_State::$http_handler = function ( string $url ): array {
+			if ( 'https://example.com/' === $url ) {
+				return $this->ok( array( 'headers' => array( 'location' => '/a b/c?q=x y' ), 'response' => array( 'code' => 302 ) ) );
+			}
+			return $this->ok();
+		};
+
+		$result = $this->fetcher()->fetch( 'https://example.com/', 1000, SafeFetcher::KIND_HTML );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'https://example.com/a%20b/c?q=x%20y', $result['final_url'] );
+		$this->assertSame( array( 'https://example.com/', 'https://example.com/a%20b/c?q=x%20y' ), $this->requested() );
+	}
+
+	public function test_default_curl_availability_check_returns_a_bool(): void {
+		$fetcher  = new SafeFetcher();
+		$property = new \ReflectionProperty( $fetcher, 'curl_available' );
+
+		$this->assertIsBool( ( $property->getValue( $fetcher ) )() );
+	}
+
+	public function test_default_resolver_resolves_localhost_to_a_private_address(): void {
+		$fetcher = new SafeFetcher();
+
+		$this->assert_error( $fetcher->fetch( 'http://localhost/', 1000, SafeFetcher::KIND_HTML ), 'nexo_mcp_clone_url_private' );
+		$this->assertSame( array(), $this->requested() );
+		$this->assertContains( '127.0.0.1', SafeFetcher::resolve_host( 'localhost' ) );
 	}
 }
