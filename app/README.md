@@ -821,6 +821,51 @@ Reglas que siempre se cumplen:
     Elementor la quite de esas páginas: deshacer la devuelve a la lista pero no
     vuelve a ponerla en ellas (lo avisa en `warnings`). `update-kit-globals` pide
     el permiso destructivo y `DELETE` sólo si `delete` trae ids.
+- **Clonar el diseño de una web** (módulo Constructores; `analyze-site-design`
+  de lectura y `clone-site-design` de escritura, con los mismos permisos que
+  `get-design-system` y `create-elementor-page`; con «sólo lectura» la segunda
+  se rechaza):
+  - `analyze-site-design` (`url`) lee una página pública y devuelve
+    `{design, warnings, stats}`: el diseño neutro (versión 1, sin constructor)
+    con secciones (header, hero, features, content, cta, testimonials, footer,
+    generic), nodos (heading, text, button, image, container, divider, spacer),
+    estilos en px y hex, y los tokens de color (hasta 12) y fuente (hasta 6).
+    No escribe nada.
+  - `clone-site-design` recibe **una** de `url` o `design` (un diseño neutro de
+    `analyze-site-design`, validado igual), y opcionalmente `title` y `builder`
+    (`elementor4`, `divi5`, `gutenberg`). Crea **una página nueva en borrador**
+    por llamada; nunca modifica páginas existentes ni publica. Devuelve
+    `{post_id, edit_url, builder, status: draft, warnings, global_styles_proposal,
+    stats}`. Un nodo que el constructor rechaza se omite y queda en `warnings`.
+  - **Constructor**: sin `builder` se usa el primero disponible entre Elementor 4
+    (atómico), Divi 5 y Gutenberg (editor de bloques). Con `builder` se elige
+    entre los activos. Si no hay ninguno soportado (Elementor sólo v3, Divi 4,
+    WPBakery, Flatsome…) responde `nexo_mcp_clone_builder_unsupported`, nombrando
+    lo detectado, y no escribe nada.
+  - **Protección SSRF**: sólo `http`/`https`; se rechazan destinos que resuelvan
+    a IP privada, reservada o de loopback (`nexo_mcp_clone_url_private`), también
+    tras cada redirección (hasta 3). La IP validada se fija por salto, y sin curl
+    no se pide nada. Un rechazo no escribe nada.
+  - **Límites**: HTML de hasta 2 MB; hasta 5 hojas de estilos enlazadas de hasta
+    512 KB cada una (una que falla se omite y queda en `warnings`); 25 s en total
+    por lectura; hasta 40 secciones y 400 nodos por diseño.
+  - **Qué no se copia**: sólo el diseño (estructura, colores, tipografías,
+    espacios). Los textos se reemplazan por relleno «Lorem ipsum…» de longitud
+    parecida; las imágenes por un marcador sin URL de origen; no se copian
+    enlaces, logos ni contenido (queda sólo `source.url`, host y ruta). Los
+    botones salen sin enlace.
+  - **Estilos globales**: el clon usa estilos locales y no toca ningún ajuste
+    global. La respuesta trae `global_styles_proposal` `{builder, colors, fonts,
+    apply, note}`; `apply` son las llamadas listas para las herramientas
+    existentes (Elementor: `update-kit-globals`; Divi 5: `set-divi-global-color` y
+    `set-divi-typography`) y sólo se ejecutan si la persona lo confirma. En
+    Gutenberg no hay herramienta de estilos globales: `apply` queda vacío y la
+    nota remite a Editor del sitio › Estilos.
+  - **Limitaciones conocidas**: el lector de CSS entiende selectores simples y no
+    interpreta media queries; Elementor no traduce `columns` (las filas se
+    arman como contenedores flex); Divi 5 admite hasta 6 columnas iguales (más →
+    6, con aviso) y aplana las filas anidadas; Gutenberg no tiene herramienta
+    para aplicar estilos globales.
 - **Acciones irreversibles**: `delete-product`, `delete-global-class`,
   `delete-design-variable` y `update-kit-globals` (si `delete` trae ids) exigen
   `"confirmation": "DELETE"`; `restore-revision` exige `"confirmation": "RESTORE"`

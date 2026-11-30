@@ -4,7 +4,7 @@ Tags: mcp, ai, abilities-api, woocommerce, oauth
 Requires at least: 6.9
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 1.15.1
+Stable tag: 1.16.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,14 @@ Sí. En Accesos (OAuth) cada conexión muestra sus alcances y puedes ampliarlos 
 No. Su módulo sólo se habilita si WooCommerce está activo.
 
 == Changelog ==
+
+= 1.16.0 =
+* Dos herramientas nuevas para clonar el diseño de una web: `analyze-site-design` (lectura) lee una URL pública y devuelve su diseño en un formato neutro, y `clone-site-design` (escritura) arma con ese diseño una página nueva en borrador con el constructor activo.
+* Sólo URL públicas, con protección SSRF: se aceptan `http` y `https`, se rechazan destinos que resuelvan a IP privada, reservada o de loopback (también tras cada redirección) y la lectura tiene tope de tiempo y de tamaño.
+* Una página por llamada, siempre en un borrador nuevo; nunca modifica páginas existentes.
+* Copia sólo el diseño (estructura, colores, tipografías, espacios): los textos y las imágenes son de relleno y nada del contenido de la web de origen llega a la página.
+* Los colores y las fuentes globales se devuelven como propuesta, con las llamadas listas para las herramientas existentes; sólo se aplican si se confirma. El clonado no cambia ningún ajuste global.
+* Constructores soportados: Elementor 4 (atómico), Divi 5 y el editor de bloques. Con otro constructor activo (Elementor 3, Divi 4, WPBakery, Flatsome) responde un error que nombra el constructor detectado y no escribe nada. Con varios activos se elige con el parámetro `builder`.
 
 = 1.15.1 =
 * Si la limpieza diaria no puede borrar una tabla, o un plugin de caché falla al vaciar tras una escritura de Divi, queda en Actividad como error (`data-cleanup`, `cache-purge`) en vez de perderse en silencio.
