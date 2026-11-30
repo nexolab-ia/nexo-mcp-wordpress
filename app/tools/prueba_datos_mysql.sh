@@ -12,12 +12,21 @@
 #
 # Al terminar restaura el nombre de la tabla, las tablas (Installer::install()) y los ajustes, aun si algo falla o
 # llega una señal. OJO: (e) borra las tablas de Nexo MCP del sitio y las recrea vacías; usar sólo en el sitio de prueba.
-# Sale distinto de 0 si alguna comprobación falla.
+# Sale distinto de 0 si alguna comprobación falla o si la restauración final no se pudo comprobar.
+#
+# Guarda de aislamiento: fuera de la CI (variable CI vacía) se niega a correr, sin tocar nada y con salida 2, si
+# COMPOSE_PROJECT_NAME no está o es `nexo-mcp` (el sitio de desarrollo). GitHub Actions define CI=true.
 #
 # Uso (desde app/):  tools/prueba_datos_mysql.sh
 # Aislado de otro sitio:  COMPOSE_PROJECT_NAME=nexo-mcp-mysqltest NEXO_WP_PORT=8091 docker compose up -d …
 #                         y el mismo COMPOSE_PROJECT_NAME al correr el script.
 set -uo pipefail
+
+if [ -z "${CI:-}" ] && { [ -z "${COMPOSE_PROJECT_NAME:-}" ] || [ "$COMPOSE_PROJECT_NAME" = "nexo-mcp" ]; }; then
+	echo "FALLA: esta prueba borra y recrea las tablas nexo_mcp_* del sitio; no se corre sobre el proyecto de desarrollo («${COMPOSE_PROJECT_NAME:-sin COMPOSE_PROJECT_NAME}»)." >&2
+	echo "Correla aislada, p. ej.: COMPOSE_PROJECT_NAME=nexo-mcp-mysqltest NEXO_WP_PORT=8091 (levantar con docker compose up -d y usar los mismos valores aquí)." >&2
+	exit 2
+fi
 
 cd "$(dirname "$0")/.."
 # shellcheck source=wpcli.sh
@@ -44,19 +53,38 @@ guardar_ajustes() { # cambios de python
 ajuste() { wpcli option get nexo_mcp_settings --format=json 2>/dev/null | python3 -I -c "import json,sys; print(json.load(sys.stdin).get('$1'))"; }
 
 restaurar() {
+	local rc=$? restauracion=0
 	trap - EXIT INT TERM
 	echo
 	echo "### Restaurando"
 	# Si la tabla quedó renombrada, volver al nombre original (sólo si no se recreó ya).
-	php 'global $wpdb; $p = $wpdb->prefix . "nexo_mcp_rate_limits"; $b = $p . "_bak_prueba";
+	if [ "$(php 'global $wpdb; $p = $wpdb->prefix . "nexo_mcp_rate_limits"; $b = $p . "_bak_prueba";
 		if ( $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $b ) ) ) {
-			if ( $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $p ) ) ) { $wpdb->query( "DROP TABLE `$b`" ); }
-			else { $wpdb->query( "RENAME TABLE `$b` TO `$p`" ); }
-		}' >/dev/null
-	php '(new \NexoDev\NexoMCP\Installation\Installer())->install();' >/dev/null
-	wpcli option update nexo_mcp_settings "$original" --format=json >/dev/null 2>&1
-	echo "Tablas y ajustes restaurados."
+			if ( $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $p ) ) ) { $r = $wpdb->query( "DROP TABLE `$b`" ); }
+			else { $r = $wpdb->query( "RENAME TABLE `$b` TO `$p`" ); }
+			echo false === $r ? "error" : "ok";
+		} else { echo "ok"; }')" != "ok" ]; then
+		echo "FALLA: no se pudo devolver el nombre original de la tabla nexo_mcp_rate_limits"; restauracion=1
+	fi
+	if [ "$(php '(new \NexoDev\NexoMCP\Installation\Installer())->install(); echo "ok";')" != "ok" ]; then
+		echo "FALLA: Installer::install() no terminó bien"; restauracion=1
+	fi
+	if ! wpcli option update nexo_mcp_settings "$original" --format=json >/dev/null 2>&1; then
+		echo "FALLA: no se pudieron restaurar los ajustes"; restauracion=1
+	fi
+	local n_tablas actuales
+	n_tablas="$(tablas)"
+	if [ "$n_tablas" != "5" ]; then
+		echo "FALLA: tras restaurar hay $n_tablas tablas nexo_mcp_* y se esperaban 5"; restauracion=1
+	fi
+	actuales="$(wpcli option get nexo_mcp_settings --format=json 2>/dev/null)"
+	if ! python3 -I -c "import json,sys; sys.exit(0 if json.loads(sys.argv[1]) == json.loads(sys.argv[2]) else 1)" "$original" "$actuales" 2>/dev/null; then
+		echo "FALLA: los ajustes restaurados no coinciden con los originales"; restauracion=1
+	fi
+	[ "$restauracion" -eq 0 ] && echo "Tablas y ajustes restaurados."
 	wpcli_bajar
+	if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+	[ "$restauracion" -eq 0 ] || exit 1
 }
 trap restaurar EXIT
 trap 'exit 130' INT TERM
@@ -114,6 +142,8 @@ viejo_c="$marca-cron-viejo"; nuevo_c="$marca-cron-nuevo"
 insertar_auditoria 3 "$viejo_c" 60
 insertar_auditoria 2 "$nuevo_c" 1
 insertar_limite "$marca-cron-vencido" 5 -60
+verificar "auditoría vieja antes del cron" "3" "$(contar_auditoria "$viejo_c")"
+verificar "límite vencido antes del cron" "5" "$(hits_limite "$marca-cron-vencido")"
 if wpcli cron event run nexo_mcp_data_cleanup >/dev/null 2>&1; then ok "wp cron event run nexo_mcp_data_cleanup terminó bien"; else falla "wp cron event run nexo_mcp_data_cleanup falló"; fi
 verificar "auditoría vieja tras el cron" "0" "$(contar_auditoria "$viejo_c")"
 verificar "auditoría nueva tras el cron" "2" "$(contar_auditoria "$nuevo_c")"
@@ -124,6 +154,7 @@ echo "### (d) Fallo del DELETE de límites de uso (tabla renombrada)"
 viejo_d="$marca-falla-viejo"
 ultimo_id="$(php 'global $wpdb; echo (int) $wpdb->get_var( "SELECT COALESCE(MAX(id),0) FROM " . $wpdb->prefix . "nexo_mcp_audit_log" );')"
 insertar_auditoria 1200 "$viejo_d" 60
+verificar "auditoría vieja antes de la limpieza" "1200" "$(contar_auditoria "$viejo_d")"
 php 'global $wpdb; $p = $wpdb->prefix . "nexo_mcp_rate_limits"; $wpdb->query( "RENAME TABLE `$p` TO `{$p}_bak_prueba`" );' >/dev/null
 limpiar
 errores="$(php "global \$wpdb; echo (int) \$wpdb->get_var( 'SELECT COUNT(*) FROM ' . \$wpdb->prefix . 'nexo_mcp_audit_log WHERE tool = \'data-cleanup\' AND operation = \'admin\' AND status = \'error\' AND id > $ultimo_id' );")"

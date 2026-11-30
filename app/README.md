@@ -966,8 +966,11 @@ cuando el DELETE falla) y `uninstall.php` con la casilla «Borrar datos al desin
 apagada y encendida (se incluye con `WP_UNINSTALL_PLUGIN`; nunca `wp plugin uninstall`,
 que borraría la carpeta montada). Borra y recrea vacías las tablas `nexo_mcp_*` del sitio
 de prueba; al terminar, también si falla o lo interrumpen, restaura el nombre de la tabla,
-las tablas y los ajustes. Sale distinto de 0 si algo falla y la CI e2e lo corre al final.
-Para no tocar el sitio de 8080:
+las tablas y los ajustes, y comprueba cada paso (5 tablas y ajustes iguales a los originales);
+si la restauración falla lo dice y sale distinto de 0. Sale distinto de 0 si algo falla y la
+CI e2e lo corre al final. Fuera de la CI (`CI` vacía) se niega a correr, sin tocar nada y con
+salida 2, si `COMPOSE_PROJECT_NAME` no está o es `nexo-mcp`, para no vaciar el sitio de
+desarrollo; la CI de GitHub define `CI=true`. Para no tocar el sitio de 8080:
 
 ```sh
 export COMPOSE_PROJECT_NAME=nexo-mcp-mysqltest NEXO_WP_PORT=8091
